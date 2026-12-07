@@ -8,8 +8,10 @@ catalog, metadata, search and streaming — the backend does the fetching so the
 browser never hits those sources directly (avoids CORS, keeps the frontend clean).
 
 > The live demo is a **static build** (talks to the anime API directly from the
-> browser, no server) hosted free on Firebase — great for browsing/search/details.
-> For full playback, run it locally with `npm run prod` (see [Deploy](#deploy)).
+> browser, no server) hosted free on Firebase. It covers browsing, search and
+> details, and plays through the embed servers. BloodFang's own player
+> (**BloodFang (beta)**) needs the backend, so it only appears when you run the
+> app locally with `npm run prod` (see [Deploy](#deploy)).
 
 ## Features
 
@@ -18,6 +20,11 @@ browser never hits those sources directly (avoids CORS, keeps the frontend clean
   Season, Format, Status
 - 🗓️ **Home rows** — "Trending this Season" + genre landing rows
 - ▶️ **In-app player** with multiple embed servers + auto-recovery, Sub/Dub
+- 🎞️ **BloodFang (beta)** — our own ad-free player with a 2-minute buffer,
+  quality + subtitle menus; falls back to an embed server when it can't play
+  (local build only for now)
+- 🔈 **"Dub not available" notice** — switches to Sub when an episode has no dub
+- ⏳ **Unaired episodes** are greyed out; Next / → stop at the latest aired one
 - ⏭️ **Prev / Next episode**, episode **range pagination** for long series,
   **watched ✓ markers**
 - 📄 **Detail pages** — synopsis, tags, **trailer**, **characters**, **related**
@@ -43,7 +50,7 @@ The Express server also serves the built app, so production runs on a single por
 Install once:
 
 ```bash
-npm install
+npm ci              # exact versions from package-lock.json (or: npm install)
 ```
 
 **Production (single port — recommended):**
@@ -70,6 +77,10 @@ npm run dev         # web   on http://localhost:5173
 | `GET /api/search?q=&genres=&sort=&year=&season=&format=&status=&adult=` | Search + filters |
 | `GET /api/info/:id` | Full details (metadata, episodes, related, recommendations, trailer, characters) |
 | `GET /api/dub/:id?title=` | Dub availability (fetched after the page paints) |
+| `GET /api/stream?anilist=&ep=&type=sub\|dub` | Resolves an episode for BloodFang's own player; returns `{ ok:false, error }` when not found |
+| `GET /api/proxy?url=&ref=` | Media/subtitle relay for our player (CORS + Referer) |
+| `GET /api/health` | Health check |
+| `GET /api/probe` | Diagnostic: shows how a source responds (block type) |
 
 ## Deploy
 
@@ -87,6 +98,11 @@ Live: **https://bloodfang-anime.web.app**
 
 > Note: on the hosted build, video playback depends on whether the embed
 > providers allow the `web.app` domain; browse/search/details work regardless.
+>
+> BloodFang's own player is hidden on the hosted build unless it is built with
+> `VITE_STREAM_API` pointing at a deployed backend (`/api/stream` + `/api/proxy`;
+> `Dockerfile` / `render.yaml` are in the repo). No such backend is deployed
+> right now, so the live site uses the embed servers only.
 
 ## Notes
 

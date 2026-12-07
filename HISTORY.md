@@ -14,9 +14,11 @@ A React application. This file tracks the project's progress, decisions, and cha
 | **App Name** | BloodFang (was DevilApp) |
 | **Type** | React (web) application |
 | **Created** | 2026-07-07 |
-| **Node** | v22.19.0 |
-| **npm** | 10.9.3 |
-| **Location** | `E:\Project\AnimeBox` |
+| **Node** | v26.13.0 (was v22.19.0 on the first PC) |
+| **npm** | 11.20.0 |
+| **Location** | `D:\SS_Files\Jarvis_AI_Chotu\AnimeBox` since 2026-12-07 (before: `D:\SS_Files\AnimeBox`, first `E:\Project\AnimeBox`) |
+| **Live site** | https://bloodfang-anime.web.app (Firebase static build) |
+| **Repos** | Chotu repo `SauravSrivastav22/Chotu_With_StockPilot_AI` under `AnimeBox/`; live site deploys from `SauravSrivastav22/BloodFang-AnimeBox` |
 
 ---
 
@@ -606,6 +608,27 @@ Post-roadmap enhancement pass — **15 features (A–O)**, all lint-clean + buil
 - ⏭️ **Next:** free Render deploy (`render.yaml`), then test anitaku.io from there.
   Waiting on the user's Render service URL.
 
+### 2026-12-07
+- 📦 **Moved into the Chotu folder** — the project now lives in
+  `D:\SS_Files\Jarvis_AI_Chotu\AnimeBox`, imported into the Chotu repo
+  (`Chotu_With_StockPilot_AI`) with `git subtree add --prefix=AnimeBox`, so the
+  full history is kept. The old `D:\SS_Files\AnimeBox` folder was removed. The
+  live site still deploys from `BloodFang-AnimeBox`; changes go there with
+  `git subtree push --prefix=AnimeBox bloodfang main`.
+- 👥 **BloodFang team** — Boss plans and assigns; **Blade** owns `server/` and the
+  build/deploy config, **Pixel** owns `src/`, `public/` and the docs, **Guard**
+  owns lint, both builds and browser checks. Only Boss commits, pushes and
+  deploys. Started from VS Code (Run Task → Start BloodFang Team); see
+  `docs/BLOODFANG_TEAM.md` in the Chotu repo.
+- 📥 `node_modules` reinstalled with `npm ci` after the move.
+- 📝 Docs refresh: `TODO.txt` STATUS now says the app is live (it said
+  local-only), the `?ep` deep-link fix is marked deployed (2026-11-09), and the
+  Task Log / Decisions below are brought up to date.
+- ❓ **Open owner decision:** deploy a helper server so our own player works on
+  the live site (Render was never deployed for this), or shelve it. Known
+  limits either way: coverage gaps, 720p, few dubs, ads inside the upstream
+  embeds.
+
 ---
 
 ## Task Log / TODO
@@ -623,6 +646,22 @@ Post-roadmap enhancement pass — **15 features (A–O)**, all lint-clean + buil
 - [x] In-app video playback (embed player, dub-first)
 - [x] Production build (local) — single-port `npm run prod`
 - [x] URL-based routing (react-router) so detail pages are shareable/bookmarkable
+- [x] Loading/empty/error states, player auto-recovery, favorites, resume ribbon,
+      search-as-you-type, mobile pass, genre rows (2026-07-14)
+- [x] Rename DevilApp → BloodFang; blood loader + vial/summon features (2026-07-14)
+- [x] Enhancements A–O: prev/next, episode ranges, watched marks, related,
+      trailer, filters, shortcuts, settings, share, PWA, cache, 18+ toggle,
+      surprise me (2026-07-15)
+- [x] Public GitHub repo + live static site on Firebase Hosting (2026-07-15)
+- [x] Google sign-in cloud sync (2026-07-16)
+- [~] Custom player M1 + M4 deploy kits — shelved, source blocked (2026-07-24 – 07-30)
+- [x] Row retry, episode counts for long runners, unaired episodes, VidLink
+      removed, `?ep` deep-link fix (2026-11-08)
+- [x] Own player "BloodFang (beta)" plays real anime locally (anitaku.io, 2-min
+      MP4 buffer); dub-missing popup; live deploy (2026-11-09)
+- [x] Moved into `Jarvis_AI_Chotu\AnimeBox`; team blade/pixel/guard (2026-12-07)
+- [ ] Owner decision: helper server for our player on the live site, or shelve
+- [ ] Render housekeeping: delete/suspend the old `bloodfang-api` service if shelved
 
 ---
 
@@ -633,6 +672,22 @@ _Record key technical decisions here (framework choices, libraries, architecture
 | Date | Decision | Reason |
 |------|----------|--------|
 | 2026-07-07 | Use React for the app | Requested by user |
+| 2026-07-07 | Embed players (Vidnest) as the main playback path | The Consumet scraper sources were down; embeds work for any AniList id |
+| 2026-07-14 | Keep `devilapp:*` localStorage keys after the rename | Existing Continue Watching / My List survive |
+| 2026-07-14 | No public deploy (#9) | DMCA / host-ToS risk — **superseded 2026-07-15** |
+| 2026-07-15 | Live static build on Firebase Hosting, AniList called from the browser (`VITE_DATA_MODE=direct`) | Free hosting can't run the Express server |
+| 2026-07-15 | Cloud sync with Firebase Auth + Firestore, client-side, union merge | No backend needed; local data is never lost |
+| 2026-07-16 | No iframe `sandbox` on embeds | Providers refuse to play inside it |
+| 2026-07-16 | Custom player: write the plan, build later (option b) | Needs a paid backend and has higher DMCA risk |
+| 2026-07-24 | Backend host: Render/Koyeb (Docker), not Oracle | Oracle didn't accept the user's card |
+| 2026-07-27 | Shelve the custom player at M1 | HiAnime blocked (ISP + Cloudflare) |
+| 2026-11-08 | Drop VidLink; remember only a manual server pick (`bloodfang:server:v2`) | VidLink broke for every title and was pinned on error pages |
+| 2026-11-09 | anitaku.io as the episode source for our player; HiAnime off unless `STREAM_HIANIME=1` | HiAnime unreachable even through WARP |
+| 2026-11-09 | Our own MP4 buffer (`mp4Buffer.js`) | Chrome stopped buffering at about 35 s |
+| 2026-11-09 | Our player is the default where a backend exists; Vidnest fallback lasts one episode | No ads and a 2-min buffer when it works |
+| 2026-12-07 | Move into the Chotu repo as `AnimeBox/` (git subtree, history kept); live site still deploys from `BloodFang-AnimeBox` via subtree push | User wants one main folder and repo |
+| 2026-12-07 | BloodFang team (blade/pixel/guard); only Boss commits, pushes and deploys | Same process as the other teams |
+| open | Helper server for our player on the live site vs shelve it | Owner decision pending |
 
 ---
 

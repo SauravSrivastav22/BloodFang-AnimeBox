@@ -100,6 +100,11 @@ SUGGESTED FIX: in direct mode, default audio to Sub (safer), OR detect via one
      Removed the dead vidsrc.cc server from EmbedPlayer (it was consistently
      522/timeout). Players are now Vidnest (default) + VidLink, both verified
      up. Add a replacement provider later if a reliable one is found.
+     >>> UPDATE 2026-11-08 <<< VidLink REMOVED too (broken on their side:
+     every title showed "We couldn't find this episode"; see HISTORY.md
+     2026-11-08). Embed server is now Vidnest only; the local build also
+     offers our own player "BloodFang (beta)" first. The VidLink lines below
+     and in QA rounds 2/3 are kept as history.
 --------------------------------------------------------
 WHAT: https://vidsrc.cc/... returns 522 (Cloudflare origin down). Vidnest and
       VidLink both return 200. This is the provider's outage, not our bug.
@@ -146,6 +151,8 @@ ACTION: expected — no fix. (They'll 404 automatically.)
 Vidnest & VidLink return a player page (200); VidSrc is down (#5). Whether video
 actually plays on the `web.app` domain must be checked by clicking an episode in
 a browser. See #4 for the Sub/Dub default caveat.
+UPDATE 2026-11-08: VidLink was removed (see #5); Vidnest is the only embed
+server now.
 
 --------------------------------------------------------
  #9  [OURS] LOW — Movies/specials can show a bogus extra "episode"  (QA round 2)

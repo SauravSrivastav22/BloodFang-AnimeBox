@@ -1,8 +1,13 @@
 ========================================================
  BloodFang (was DevilApp) — Pending Work & Forward Roadmap
- Last updated: 2026-11-08
- STATUS: Roadmap COMPLETE. #1-#8 done; #9 (deploy) intentionally
-         skipped — app is LOCAL-ONLY by design (npm run prod).
+ Last updated: 2026-12-07
+ STATUS: LIVE at https://bloodfang-anime.web.app since 2026-07-15
+         (Firebase static build, direct AniList, Vidnest embeds).
+         Full local app: npm run prod (:3001). Our own player
+         "BloodFang (beta)" plays locally only; a helper server for
+         it on the live site is an OPEN OWNER DECISION (deploy vs
+         shelve). Code moved 2026-12-07 to
+         D:\SS_Files\Jarvis_AI_Chotu\AnimeBox (team blade/pixel/guard).
 ========================================================
 
 --------------------------------------------------------
@@ -94,6 +99,8 @@ PRIORITY 3 — Polish / later
          is fully covered by `npm run prod` -> http://localhost:3001.
          If portability is ever needed, prefer a PRIVATE Docker
          self-host over a public URL.
+         SUPERSEDED 2026-07-15: deployed after all as a static build
+         on Firebase Hosting (see STATUS at the top and the bottom).
 
 
 --------------------------------------------------------
@@ -268,8 +275,10 @@ LOW VALUE (nice-to-have)
         (Optional: Claude can fill in firebase-config.js if the
          user pastes the config values.)
 
- NOTE: phones sync DATA but can't PLAY (embeds need a local Node
- backend + localhost) — treat a phone as view/manage-list only.
+ NOTE (2026-07-16, UNVERIFIED since the live site went up — the live
+ build plays via Vidnest embeds; not re-tested on a phone): phones
+ sync DATA but can't PLAY (embeds need a local Node backend +
+ localhost) — treat a phone as view/manage-list only.
 
 --------------------------------------------------------
  FUTURE — CUSTOM PLAYER (own hls.js player, buffer control)
@@ -301,15 +310,16 @@ LOW VALUE (nice-to-have)
 
   [x] Unaired episodes greyed out ("Not aired yet"); Next/→ stop there
   [x] VidLink removed (broken on their side); player no longer pins a server
-  [x] Deep links keep ?ep on a fresh load  (committed, NOT yet deployed)
+  [x] Deep links keep ?ep on a fresh load  (deployed to the live site 2026-11-09)
   [~] OWN PLAYER "BloodFang (beta)" plays real anime (local build only) -- 2026-11-09
       Source: anitaku.io (720p MP4). No ads, 2-min buffer (src/mp4Buffer.js).
       Default server where a backend exists; Vidnest is the automatic fallback.
       Details: CUSTOM_PLAYER_PLAN.md "Source test 2026-11-09".
       Popup + auto-Sub when a dub is missing (src/dubInfo.js), live site too.
       LIVE SITE: 2-min buffer needs a helper server + VITE_STREAM_API.
-      NEXT: user deploys render.yaml on Render (free) and sends the URL; then
-      test anitaku.io from it. Steps: CUSTOM_PLAYER_PLAN.md "Next steps".
+      OPEN OWNER DECISION: deploy the helper server (render.yaml on Render,
+      never deployed for this) and test anitaku.io from it, or shelve it.
+      Steps: CUSTOM_PLAYER_PLAN.md "Next steps".
 
 --------------------------------------------------------
  HOUSEKEEPING (user action)
@@ -321,11 +331,19 @@ LOW VALUE (nice-to-have)
 --------------------------------------------------------
  STATUS
 --------------------------------------------------------
-  Roadmap complete (#1-#8 + blood loader), #9 deploy skipped
-  (local-only by design). App runs via `npm run prod` on :3001.
+  Roadmap complete (#1-#8 + blood loader). #9 was first skipped,
+  then the static build went live on 2026-07-15 (below).
+  Full local app runs via `npm run prod` on :3001.
   ALL enhancements A-O DONE (2026-07-15).
   Cloud sync (Google login) DONE & LIVE (2026-07-16).
-  Custom player SHELVED at M1 (see CUSTOM_PLAYER_PLAN.md).
+  Custom player: shelved at M1 in July; since 2026-11-09 our own
+  player "BloodFang (beta)" plays real anime LOCALLY (anitaku.io,
+  720p, 2-min buffer). Live site still plays via Vidnest; the helper
+  server it would need is an open owner decision.
+  Last live deploy: 2026-11-09 (dub popup + ?ep fix).
+  Moved 2026-12-07 into D:\SS_Files\Jarvis_AI_Chotu\AnimeBox (Chotu
+  repo, history kept); the live site still deploys from the
+  BloodFang-AnimeBox repo (subtree push by Boss).
   DEPLOYED (2026-07-15): live on Firebase Hosting (free) at
   https://bloodfang-anime.web.app via the static/direct-AniList
   build (npm run build:static; firebase deploy --only hosting).
