@@ -269,11 +269,10 @@ const withTimeout = (promise, ms, label = 'request') =>
     ),
   ])
 
-// `resolver` lets us confirm which build is live: 'aniwatch' = the M1 fix is
-// deployed; absent = still the old Consumet-only build. `build` bumps whenever we
-// ship a change we need to confirm actually landed (Render's auto-deploy has been
-// flaky about picking up new commits).
-app.get('/api/health', (_req, res) => res.json({ ok: true, resolver: 'aniwatch', build: 'probe-1' }))
+// `resolver` names the episode source /api/stream uses (anitaku.io; HiAnime only
+// with STREAM_HIANIME=1). Bump `build` whenever we ship a change we need to confirm
+// actually landed on a host.
+app.get('/api/health', (_req, res) => res.json({ ok: true, resolver: 'anitaku', build: '2026-12-07' }))
 
 // ─── Diagnostic · why is the source blocking us? ─────────────────────────────
 // One decisive test: from wherever this server runs (e.g. Render's datacenter IP),
@@ -830,10 +829,23 @@ if (HAS_BUILD) {
   })
 }
 
-app.listen(PORT, () => {
-  if (HAS_BUILD) {
-    console.log(`BloodFang running at http://localhost:${PORT}  (app + API on one port)`)
-  } else {
-    console.log(`BloodFang API listening on http://localhost:${PORT}  (no build — run "npm run build" for production)`)
-  }
-})
+// Exported so tests can mount the routes without opening a port.
+export default app
+
+// Listen only when run as the entry point (`node server/index.js`, Docker, npm
+// scripts) or under pm2, whose wrapper is argv[1] (deploy/ecosystem.config.cjs).
+// Lower-cased because Windows may report the drive letter in either case.
+const isEntry =
+  process.env.pm_id !== undefined ||
+  (!!process.argv[1] &&
+    path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase())
+
+if (isEntry) {
+  app.listen(PORT, () => {
+    if (HAS_BUILD) {
+      console.log(`BloodFang running at http://localhost:${PORT}  (app + API on one port)`)
+    } else {
+      console.log(`BloodFang API listening on http://localhost:${PORT}  (no build — run "npm run build" for production)`)
+    }
+  })
+}
