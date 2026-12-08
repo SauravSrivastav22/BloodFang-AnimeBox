@@ -4,9 +4,10 @@
 // like AniList's reply. Any other outbound request fails the test, so a run can
 // never hit AniList's rate limit or a third-party video source.
 //
-// Not covered here (they go through Consumet's own HTTP client, not fetch):
-// /api/trending, /api/popular and the no-filter /api/search fallback. The live
-// smoke script (npm run smoke) covers those against the real AniList.
+// Since 2026-12-08 (Consumet/aniwatch removed) every data route uses fetch, so
+// trending, popular, the no-filter search and /api/dub are covered here too.
+// Not covered: /api/stream and /api/proxy (third-party video sources). The live
+// smoke script (npm run smoke) re-checks the main routes against real AniList.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -75,6 +76,32 @@ const EPISODES = {
   21: { episodes: null, streamingEpisodes: [{ title: 'Episode 1', thumbnail: 'e1.jpg', url: 'https://cr.example/1', site: 'Crunchyroll' }, { title: 'Episode 2', thumbnail: 'e2.jpg', url: 'https://cr.example/2', site: 'Crunchyroll' }] },
 }
 
+// Home-feed media in AniList's raw shape (what fetchAniListFeed maps).
+const FEED_MEDIA = [
+  {
+    id: 21, idMal: 21, status: 'RELEASING',
+    title: { userPreferred: 'ONE PIECE', romaji: 'ONE PIECE', english: 'ONE PIECE', native: 'ワンピース' },
+    genres: ['Action'], trailer: { id: 't1', site: 'youtube', thumbnail: 'https://img.example/t1.jpg' },
+    description: 'Pirates.', format: 'TV', bannerImage: 'https://img.example/21-banner.jpg',
+    coverImage: { extraLarge: 'https://img.example/21-xl.jpg', large: 'https://img.example/21-l.jpg', medium: null, color: '#e4a15d' },
+    episodes: null, duration: 24, seasonYear: 1999, averageScore: 88,
+  },
+  {
+    id: 5114, idMal: 5114, status: 'FINISHED',
+    title: { userPreferred: 'FMA:B', romaji: 'FMA:B', english: null, native: null },
+    genres: [], trailer: null, description: null, format: 'TV', bannerImage: null,
+    coverImage: { extraLarge: null, large: 'https://img.example/5114-l.jpg', medium: 'm.jpg', color: null },
+    episodes: 64, duration: 24, seasonYear: 2009, averageScore: 90,
+  },
+  {
+    id: 7, idMal: null, status: 'SOMETHING_NEW',
+    title: { userPreferred: 'X', romaji: 'X', english: null, native: null },
+    genres: [], trailer: null, description: null, format: 'MOVIE', bannerImage: null,
+    coverImage: { extraLarge: null, large: null, medium: 'https://img.example/7-m.jpg', color: null },
+    episodes: 1, duration: 90, seasonYear: null, averageScore: null,
+  },
+]
+
 const calls = [] // every outbound AniList request body (parsed)
 const unexpected = [] // anything that is not AniList or our own test server
 
@@ -82,6 +109,12 @@ function anilistReply(body) {
   const { query, variables } = body
   const json = (data, status = 200) =>
     new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
+  if (/perPage:\$size/.test(query)) {
+    // home feed (trending / popular / no-filter search) — must be checked before search
+    if (variables.page === 99) return json({ errors: [{ message: 'down' }] }, 500)
+    if (variables.page === 98) return json({ data: {} })
+    return json({ data: { Page: { pageInfo: { currentPage: variables.page, hasNextPage: true }, media: FEED_MEDIA } } })
+  }
   if (/Page\(page:\$page/.test(query)) {
     // search
     const media = [card(20, 'ANIME', { title: { romaji: 'NARUTO', english: 'Naruto', userPreferred: 'NARUTO' }, genres: ['Action'] }), card(1735)]
@@ -171,6 +204,86 @@ test('GET /api/health', async () => {
   assert.equal(r.status, 200)
   assert.equal(r.json.ok, true)
   assert.equal(r.json.resolver, 'anitaku')
+})
+
+test('GET /api/trending maps AniList to the old Consumet card shape', async () => {
+  const r = await get('/api/trending')
+  assert.equal(r.status, 200)
+  assert.equal(r.json.currentPage, 1)
+  assert.equal(r.json.hasNextPage, true)
+  const { query, variables } = lastCall()
+  assert.deepEqual(variables, { page: 1, size: 24, sort: ['TRENDING_DESC', 'POPULARITY_DESC'] })
+  assert.match(query, /isAdult:false/)
+  const [op, fma, x] = r.json.results
+  assert.deepEqual(op, {
+    id: '21', // string ids, as Consumet returned them
+    malId: 21,
+    title: { romaji: 'ONE PIECE', english: 'ONE PIECE', native: 'ワンピース', userPreferred: 'ONE PIECE' },
+    image: 'https://img.example/21-xl.jpg',
+    imageHash: 'hash',
+    trailer: { id: 't1', site: 'youtube', thumbnail: 'https://img.example/t1.jpg', thumbnailHash: 'hash' },
+    description: 'Pirates.',
+    status: 'Ongoing',
+    cover: 'https://img.example/21-banner.jpg',
+    coverHash: 'hash',
+    rating: 88,
+    releaseDate: 1999,
+    color: '#e4a15d',
+    genres: ['Action'],
+    totalEpisodes: null, // null stays null (no total for a long runner)
+    duration: 24,
+    type: 'TV',
+  })
+  assert.equal(fma.status, 'Completed')
+  assert.equal(fma.image, 'https://img.example/5114-l.jpg', 'falls back to the large cover')
+  assert.equal(fma.cover, 'https://img.example/5114-l.jpg', 'no banner → cover image')
+  assert.equal(fma.totalEpisodes, 64)
+  assert.equal(x.status, 'Unknown', 'unmapped status word')
+  assert.equal(x.image, 'https://img.example/7-m.jpg', 'falls back to the medium cover')
+})
+
+test('GET /api/trending is cached per page (no second AniList call)', async () => {
+  const n = calls.length
+  const r = await get('/api/trending')
+  assert.equal(r.status, 200)
+  assert.equal(calls.length, n)
+})
+
+test('GET /api/popular?page=2 sorts by popularity', async () => {
+  const r = await get('/api/popular?page=2')
+  assert.equal(r.status, 200)
+  assert.equal(r.json.currentPage, 2)
+  assert.deepEqual(lastCall().variables, { page: 2, size: 24, sort: ['POPULARITY_DESC'] })
+})
+
+test('GET /api/search with no filters falls back to the trending feed', async () => {
+  const r = await get('/api/search?page=3')
+  assert.equal(r.status, 200)
+  assert.equal(r.json.currentPage, 3)
+  assert.deepEqual(lastCall().variables.sort, ['TRENDING_DESC', 'POPULARITY_DESC'])
+})
+
+test('feed errors become a clean 502 JSON error', async () => {
+  const down = await get('/api/trending?page=99')
+  assert.equal(down.status, 502)
+  assert.equal(down.json.error, 'AniList responded 500')
+  const empty = await get('/api/popular?page=98')
+  assert.equal(empty.status, 502)
+  assert.equal(empty.json.error, 'AniList returned no page')
+})
+
+test('GET /api/dub/:id answers null without any outbound call', async () => {
+  const n = calls.length
+  const r = await get('/api/dub/21?title=ONE%20PIECE')
+  assert.equal(r.status, 200)
+  assert.deepEqual(r.json, { dubAvailable: null })
+  assert.equal(calls.length, n)
+})
+
+test('GET /api/probe is gone (404, no SPA page)', async () => {
+  const r = await get('/api/probe')
+  assert.equal(r.status, 404)
+  assert.doesNotMatch(r.text, /<div id="root">/)
 })
 
 test('GET /api/search?q=naruto maps AniList results to grid cards', async () => {

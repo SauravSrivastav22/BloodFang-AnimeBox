@@ -627,7 +627,32 @@ Post-roadmap enhancement pass — **15 features (A–O)**, all lint-clean + buil
 - ❓ **Open owner decision:** deploy a helper server so our own player works on
   the live site (Render was never deployed for this), or shelve it. Known
   limits either way: coverage gaps, 720p, few dubs, ads inside the upstream
-  embeds.
+  embeds. *(Decided 2026-12-08: shelved, see below.)*
+- 🧩 Pure detail-page helpers (`episodeTotal`, `airedLimit`, …) moved from
+  `DetailPage.jsx` to `src/detailHelpers.js` with no behaviour change; Guard
+  added unit tests (`npm test`).
+
+### 2026-12-08
+- ⏹️ **Owner decision: public custom player SHELVED.** "BloodFang (beta)"
+  stays local-only (`npm run prod`); no helper server, no Render. Why: it would
+  need the owner's own hosting account, and relaying unofficial streams publicly
+  carries legal / terms-of-service risk. The live site keeps the Vidnest embed.
+  `deploy/DEPLOY_FREE.md` and `deploy/ORACLE_SETUP.md` are kept for reference
+  only.
+- 🧹 **HiAnime path removed** (Blade): `@consumet/extensions` and `aniwatch`
+  dropped (packages 387 → 248), `STREAM_HIANIME` and `/api/probe` gone (404).
+  `/api/trending`, `/api/popular` and unfiltered search call AniList GraphQL
+  directly, with the same URLs and JSON. `/api/dub/:id` now always returns
+  `{"dubAvailable":null}`; the dub notice is worked out in the browser
+  (`src/dubInfo.js`). `/api/stream` uses anitaku.io only; `/api/health` reports
+  `resolver:"anitaku"`.
+- ⚡ **New: 5-minute home-feed cache** — `/api/trending`, `/api/popular` (and
+  the unfiltered search, which uses the trending feed) are cached in server
+  memory per feed and page; only successful replies. They weren't cached
+  before.
+- 🔐 `npm audit`: 4 high, 0 critical, all in Firebase's Node-only gRPC
+  transport (not used in the browser); the only fix is a breaking Firebase
+  downgrade, so it is not applied.
 
 ---
 
@@ -660,8 +685,10 @@ Post-roadmap enhancement pass — **15 features (A–O)**, all lint-clean + buil
 - [x] Own player "BloodFang (beta)" plays real anime locally (anitaku.io, 2-min
       MP4 buffer); dub-missing popup; live deploy (2026-11-09)
 - [x] Moved into `Jarvis_AI_Chotu\AnimeBox`; team blade/pixel/guard (2026-12-07)
-- [ ] Owner decision: helper server for our player on the live site, or shelve
-- [ ] Render housekeeping: delete/suspend the old `bloodfang-api` service if shelved
+- [x] Owner decision: helper server for our player on the live site → shelved (2026-12-08)
+- [x] Remove the HiAnime path (consumet, aniwatch, `STREAM_HIANIME`, `/api/probe`);
+      5-min home-feed cache (2026-12-08)
+- [ ] Render housekeeping (user): delete/suspend the old `bloodfang-api` service
 
 ---
 
@@ -687,7 +714,9 @@ _Record key technical decisions here (framework choices, libraries, architecture
 | 2026-11-09 | Our player is the default where a backend exists; Vidnest fallback lasts one episode | No ads and a 2-min buffer when it works |
 | 2026-12-07 | Move into the Chotu repo as `AnimeBox/` (git subtree, history kept); live site still deploys from `BloodFang-AnimeBox` via subtree push | User wants one main folder and repo |
 | 2026-12-07 | BloodFang team (blade/pixel/guard); only Boss commits, pushes and deploys | Same process as the other teams |
-| open | Helper server for our player on the live site vs shelve it | Owner decision pending |
+| 2026-12-08 | Shelve the public custom player; "BloodFang (beta)" stays local-only (no helper server, no Render) | Needs the owner's hosting account; legal/ToS risk of relaying unofficial streams publicly |
+| 2026-12-08 | Remove the HiAnime path (consumet, aniwatch, `STREAM_HIANIME`, `/api/probe`); anitaku.io only | HiAnime unreachable; fewer dependencies (387 → 248 packages) |
+| 2026-12-08 | Leave the 4 high `npm audit` findings (Firebase Node-only gRPC) | Not reachable in the browser; the fix is a breaking Firebase downgrade |
 
 ---
 

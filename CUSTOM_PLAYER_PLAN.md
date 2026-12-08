@@ -1,5 +1,17 @@
 # BloodFang — Custom Player: Step-by-Step Build Plan
 
+> ## ⏹️ DECISION 2026-12-08 — public player SHELVED, local-only
+> The owner decided: **"BloodFang (beta)" stays local-only** (`npm run prod`).
+> No helper server, no Render/Koyeb/Oracle deploy, no `VITE_STREAM_API` on the
+> live site, which keeps using the embed server (Vidnest).
+> **Why:** a public helper needs the owner's own hosting account, and relaying
+> unofficial streams publicly carries legal / terms-of-service risk.
+> **Code changes the same day:** the HiAnime path is gone (`@consumet/extensions`
+> and `aniwatch` removed, `STREAM_HIANIME` and `/api/probe` removed).
+> `/api/stream` uses anitaku.io only, and `/api/health` reports
+> `resolver:"anitaku"`. The sections below are kept as history. Their Render
+> "Next steps" and HiAnime notes no longer apply.
+>
 > ## ✅ UPDATE 2026-11-09 — real anime plays in our player (local build)
 > `/api/stream` now finds episodes on **anitaku.io**, and "BloodFang (beta)"
 > plays them with no ads and a real **2-minute buffer**. It's the default server
@@ -96,7 +108,8 @@
 >   doing the lookup must also be the one relaying the video.
 > - `src/mp4Buffer.js` (mp4box 0.5.2 + Media Source) downloads 1 MB ranges and keeps
 >   120s ahead / 60s behind. Chrome on its own stopped around 35s.
-> - HiAnime is off unless `STREAM_HIANIME=1` (trying it cost about 25s per miss).
+> - The HiAnime lookup was removed on 2026-12-08 (it cost about 25s per miss);
+>   anitaku.io is the only source.
 >
 > **Verified in headless Chrome on the real page**
 > - One Piece 1180: 720p, 125s buffered after 45s, no page errors.
@@ -127,7 +140,7 @@
 > browser can't read anitaku.io / Blogger pages (cross-origin), and video links
 > only work for the program that requested them. Firebase can't run that helper.
 >
-> ### Next steps (in order)
+> ### Next steps (in order) — CANCELLED 2026-12-08 (public player shelved, see top)
 > 1. **Render (free, try first).** User: https://dashboard.render.com → log in with
 >    GitHub → New → Blueprint → `BloodFang-AnimeBox` (uses `render.yaml`), or
 >    Manual Deploy on an existing `bloodfang-api`. Send the `*.onrender.com` URL.
@@ -140,8 +153,6 @@
 > 4. If blocked: Oracle free server, then PC + tunnel (only while the PC is on).
 >    Paid server (about $4–6/mo) is the last resort.
 > 5. User: try real shows on "BloodFang (beta)" with Sub and judge it.
-> 6. Optional: check https://hianime.to in Chrome. If it returns, `STREAM_HIANIME=1`
->    brings back multi-quality streams and subtitle menus.
 >
 > No Cloudflare-challenge bypass, ever. WARP isn't needed for anitaku.io.
 >
@@ -174,8 +185,9 @@ _Created: 2026-07-16 · Status: shelved 2026-07-27, resumed 2026-11-08, **workin
 > the embed players (Vidnest/VidLink). All groundwork stays in the repo.
 >
 > **What's kept & resumable:**
-> - `/api/stream` resolver in `server/index.js` (aniwatch primary, Consumet
->   fallback) + `resolver:'aniwatch'` marker on `/api/health`.
+> - `/api/stream` resolver in `server/index.js` (at the time: aniwatch primary,
+>   Consumet fallback; since 2026-12-08: anitaku.io only, `resolver:"anitaku"`
+>   on `/api/health`).
 > - Deploy kits: `Dockerfile`, `render.yaml`, `deploy/DEPLOY_FREE.md`,
 >   `deploy/ORACLE_SETUP.md`, `deploy/setup.sh`.
 > - The live Render service `bloodfang-api` (free) can be **deleted/suspended**
@@ -412,6 +424,7 @@ Keep the M1 code as-is and verify it end-to-end at **M4**, running on the Oracle
 free VM (foreign datacenter IP → sources reachable). If Consumet's providers are
 still rotted there, swap the resolver to the maintained **`aniwatch`** npm package
 (dedicated HiAnime scraper) — the `/api/stream` contract stays identical.
+_(Superseded: both Consumet and `aniwatch` were removed on 2026-12-08; see top.)_
 
 ---
 
@@ -423,6 +436,10 @@ still rotted there, swap the resolver to the maintained **`aniwatch`** npm packa
   reliability + higher DMCA/ToS exposure (repo is public).
 - **Decision (2026-07-16):** plan documented; **build deferred** until we choose to
   start. When we do, follow M1 → M6 in order.
+- **Decision (2026-12-08, owner):** built and working locally, but the public
+  version is **shelved**: no helper server (needs the owner's hosting account;
+  legal/ToS risk of relaying unofficial streams publicly). Local-only via
+  `npm run prod`.
 - **Meanwhile:** on the current embed player, switching **Server (Vidnest ↔
   VidLink)** changes the CDN and helps buffering most.
 

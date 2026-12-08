@@ -22,7 +22,7 @@ browser never hits those sources directly (avoids CORS, keeps the frontend clean
 - ▶️ **In-app player** with multiple embed servers + auto-recovery, Sub/Dub
 - 🎞️ **BloodFang (beta)** — our own ad-free player with a 2-minute buffer,
   quality + subtitle menus; falls back to an embed server when it can't play
-  (local build only for now)
+  (local build only, by decision)
 - 🔈 **"Dub not available" notice** — switches to Sub when an episode has no dub
 - ⏳ **Unaired episodes** are greyed out; Next / → stop at the latest aired one
 - ⏭️ **Prev / Next episode**, episode **range pagination** for long series,
@@ -76,11 +76,10 @@ npm run dev         # web   on http://localhost:5173
 | `GET /api/popular` | Popular anime |
 | `GET /api/search?q=&genres=&sort=&year=&season=&format=&status=&adult=` | Search + filters |
 | `GET /api/info/:id` | Full details (metadata, episodes, related, recommendations, trailer, characters) |
-| `GET /api/dub/:id?title=` | Dub availability (fetched after the page paints) |
+| `GET /api/dub/:id?title=` | Kept for compatibility; always `{"dubAvailable":null}` (unknown). The dub notice is worked out in the browser |
 | `GET /api/stream?anilist=&ep=&type=sub\|dub` | Resolves an episode for BloodFang's own player; returns `{ ok:false, error }` when not found |
 | `GET /api/proxy?url=&ref=` | Media/subtitle relay for our player (CORS + Referer) |
 | `GET /api/health` | Health check |
-| `GET /api/probe` | Diagnostic: shows how a source responds (block type) |
 
 ## Deploy
 
@@ -101,14 +100,18 @@ Live: **https://bloodfang-anime.web.app**
 >
 > BloodFang's own player is hidden on the hosted build unless it is built with
 > `VITE_STREAM_API` pointing at a deployed backend (`/api/stream` + `/api/proxy`;
-> `Dockerfile` / `render.yaml` are in the repo). No such backend is deployed
-> right now, so the live site uses the embed servers only.
+> `Dockerfile` / `render.yaml` are in the repo). By decision (2026-12-08) no
+> such backend will be deployed: our player stays local-only, and the live site
+> uses the embed servers only.
 
 ## Notes
 
 - Streaming sources are third-party and can rate-limit or break; the backend
   returns a `502` with a message and the UI shows a friendly error + retry.
-- Responses are cached in-memory (short TTL) to smooth over source hiccups.
+- Responses are cached in-memory (short TTL) to smooth over source hiccups:
+  the home feeds (`/api/trending`, `/api/popular`, unfiltered search) for 5
+  minutes per page, search and details for 5–10 minutes. Only successful
+  replies are cached.
 - Cloud sync is off until you add your own Firebase config — see
   `FIREBASE_SETUP.md`. Without it the app stays fully local (localStorage).
 

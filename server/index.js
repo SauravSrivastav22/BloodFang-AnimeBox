@@ -1,15 +1,12 @@
-// BloodFang backend — proxies anime data via @consumet/extensions.
-// The React frontend talks ONLY to this server, which handles CORS and the
-// scraping/aggregation. Metadata + search + genre filtering come from AniList.
-// For in-app streaming we keep SEVERAL providers (HiAnime, AnimePahe, AnimeKai)
-// and fall back across them, since any single scraper source is often down.
+// BloodFang backend. The React frontend talks ONLY to this server, which handles
+// CORS. Catalog, metadata, search and filters come straight from AniList's
+// GraphQL API; our own player's episodes come from anitaku.io (/api/stream) and
+// are relayed through /api/proxy.
 import express from 'express'
 import cors from 'cors'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { META, ANIME } from '@consumet/extensions'
-import { HiAnime } from 'aniwatch'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DIST_DIR = path.join(__dirname, '..', 'dist')
@@ -20,11 +17,6 @@ app.use(cors())
 
 const PORT = process.env.PORT || 3001
 const PER_PAGE = 24
-
-// AniList catalog engine (trending/popular) and a raw HiAnime provider used only
-// for the sub/dub availability check.
-const anilist = new META.Anilist(new ANIME.Hianime())
-const rawHianime = new ANIME.Hianime()
 
 // Small wrapper so every route reports upstream failures cleanly instead of
 // hanging or crashing the process (these providers break/rate-limit often).
@@ -102,8 +94,6 @@ const toCard = (m) => ({
 })
 
 // Reliable title metadata straight from AniList GraphQL (always up, fast).
-// We use this instead of Consumet's fetchAnilistInfoById, which couples the
-// metadata call to the HiAnime scraper and HANGS when that source is down.
 // Returns the same shape the detail page already expects.
 function fetchAniListMeta(id) {
   return cached(`meta:${id}`, CACHE_META, () => _fetchAniListMeta(id))
@@ -168,6 +158,81 @@ async function _fetchAniListMeta(id) {
     })),
     related,
     recommendations,
+  }
+}
+
+// Home feeds (trending / popular), straight from AniList. The query and the
+// result mapping copy what @consumet/extensions returned, so the JSON keeps the
+// exact same shape: string ids, status words ('Ongoing', 'Completed', ...),
+// cover = banner image, releaseDate = seasonYear. imageHash / coverHash /
+// thumbnailHash are Consumet's placeholder value ('hash'), kept only so the
+// response doesn't change.
+const FEED_SORT = {
+  trending: ['TRENDING_DESC', 'POPULARITY_DESC'],
+  popular: ['POPULARITY_DESC'],
+}
+const FEED_STATUS = {
+  RELEASING: 'Ongoing',
+  FINISHED: 'Completed',
+  NOT_YET_RELEASED: 'Not yet aired',
+  CANCELLED: 'Cancelled',
+  HIATUS: 'Hiatus',
+}
+const placeholderHash = (url) => (url?.length === 0 ? '' : 'hash')
+
+function fetchAniListFeed(kind, page = 1) {
+  return cached(`feed:${kind}:${page}`, CACHE_SEARCH, () => _fetchAniListFeed(kind, page))
+}
+async function _fetchAniListFeed(kind, page) {
+  const query = `query($page:Int,$size:Int,$sort:[MediaSort]){
+    Page(page:$page,perPage:$size){
+      pageInfo{ currentPage hasNextPage }
+      media(type:ANIME,isAdult:false,sort:$sort){
+        id idMal status(version:2) title{ userPreferred romaji english native } genres
+        trailer{ id site thumbnail } description format bannerImage
+        coverImage{ extraLarge large medium color } episodes duration seasonYear averageScore
+      }
+    }
+  }`
+  const res = await fetch('https://graphql.anilist.co', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ query, variables: { page, size: PER_PAGE, sort: FEED_SORT[kind] } }),
+  })
+  if (!res.ok) throw new Error(`AniList responded ${res.status}`)
+  const p = (await res.json())?.data?.Page
+  if (!p) throw new Error('AniList returned no page')
+  return {
+    currentPage: p.pageInfo.currentPage,
+    hasNextPage: p.pageInfo.hasNextPage,
+    results: p.media.map((m) => {
+      const image = m.coverImage?.extraLarge ?? m.coverImage?.large ?? m.coverImage?.medium
+      const cover = m.bannerImage ?? m.coverImage?.extraLarge ?? m.coverImage?.large ?? m.coverImage?.medium
+      return {
+        id: m.id.toString(),
+        malId: m.idMal,
+        title: { romaji: m.title.romaji, english: m.title.english, native: m.title.native, userPreferred: m.title.userPreferred },
+        image,
+        imageHash: placeholderHash(image),
+        trailer: {
+          id: m.trailer?.id,
+          site: m.trailer?.site,
+          thumbnail: m.trailer?.thumbnail,
+          thumbnailHash: placeholderHash(m.trailer?.thumbnail),
+        },
+        description: m.description,
+        status: FEED_STATUS[m.status] ?? 'Unknown',
+        cover,
+        coverHash: placeholderHash(cover),
+        rating: m.averageScore,
+        releaseDate: m.seasonYear,
+        color: m.coverImage?.color,
+        genres: m.genres,
+        totalEpisodes: isNaN(m.episodes) ? 0 : m.episodes,
+        duration: m.duration,
+        type: m.format,
+      }
+    }),
   }
 }
 
@@ -244,22 +309,6 @@ async function _fetchAniListSearch({
   return { results, currentPage: data?.pageInfo?.currentPage ?? page, hasNextPage: Boolean(data?.pageInfo?.hasNextPage) }
 }
 
-// Best-effort dub check: search HiAnime for the title and read its dub episode
-// count. Returns true/false when known, or null when the source is unreachable
-// (caller treats null as "offer dub" so we stay dub-first by default).
-async function checkDubAvailable(title) {
-  if (!title) return null
-  try {
-    const res = await withTimeout(rawHianime.search(title), 3000, 'dub check')
-    const hit = res?.results?.[0]
-    if (!hit) return null
-    const dub = Number(hit.dub ?? hit.episodes?.dub ?? 0)
-    return dub > 0
-  } catch {
-    return null
-  }
-}
-
 // Race a promise against a timeout so a down/slow provider can't hang a request.
 const withTimeout = (promise, ms, label = 'request') =>
   Promise.race([
@@ -269,64 +318,13 @@ const withTimeout = (promise, ms, label = 'request') =>
     ),
   ])
 
-// `resolver` names the episode source /api/stream uses (anitaku.io; HiAnime only
-// with STREAM_HIANIME=1). Bump `build` whenever we ship a change we need to confirm
-// actually landed on a host.
-app.get('/api/health', (_req, res) => res.json({ ok: true, resolver: 'anitaku', build: '2026-12-07' }))
-
-// ─── Diagnostic · why is the source blocking us? ─────────────────────────────
-// One decisive test: from wherever this server runs (e.g. Render's datacenter IP),
-// hit the source directly with realistic browser headers and report the RAW HTTP
-// status + Cloudflare headers + a body snippet. This tells us which block we face:
-//   • 403 + "Just a moment" / cf challenge body  → JS challenge  (needs a browser)
-//   • 403/503 + cf-ray, no challenge to solve     → IP hard-block (browser won't help)
-//   • 200 but body is HTML, not our data          → endpoint moved / different cause
-//   • connection error / timeout                  → TLS fingerprint or network block
-// Purely diagnostic; safe to remove once we know the answer.
-app.get(
-  '/api/probe',
-  route(async () => {
-    const targets = [
-      'https://hianime.to/',
-      'https://hianime.to/ajax/search/suggest?keyword=frieren',
-    ]
-    const headers = {
-      'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Language': 'en-US,en;q=0.9',
-      Referer: 'https://hianime.to/',
-    }
-    const results = []
-    for (const url of targets) {
-      try {
-        const r = await withTimeout(fetch(url, { headers, redirect: 'manual' }), 12000, 'probe')
-        const body = await r.text().catch(() => '')
-        results.push({
-          url,
-          status: r.status,
-          server: r.headers.get('server'),
-          cfRay: r.headers.get('cf-ray'),
-          cfMitigated: r.headers.get('cf-mitigated'),
-          location: r.headers.get('location'),
-          contentType: r.headers.get('content-type'),
-          bodyLen: body.length,
-          isChallenge: /just a moment|checking your browser|cf-challenge|__cf_chl|turnstile|attention required/i.test(
-            body,
-          ),
-          bodySnippet: body.slice(0, 400),
-        })
-      } catch (err) {
-        results.push({ url, error: err?.message || String(err) })
-      }
-    }
-    return { ok: true, from: 'server-side fetch', results }
-  }),
-)
+// `resolver` names the episode source /api/stream uses (anitaku.io). Bump `build`
+// whenever we ship a change we need to confirm actually landed on a host.
+app.get('/api/health', (_req, res) => res.json({ ok: true, resolver: 'anitaku', build: '2026-12-08' }))
 
 // Home feed
-app.get('/api/trending', route((req) => anilist.fetchTrendingAnime(page(req), PER_PAGE)))
-app.get('/api/popular', route((req) => anilist.fetchPopularAnime(page(req), PER_PAGE)))
+app.get('/api/trending', route((req) => fetchAniListFeed('trending', page(req))))
+app.get('/api/popular', route((req) => fetchAniListFeed('popular', page(req))))
 
 // Friendly sort keys → AniList MediaSort enums (used by advancedSearch).
 const SORT_MAP = {
@@ -361,7 +359,7 @@ app.get(
 
     // Nothing selected → home feed (trending).
     if (!q && !chips.length && !sortKey && !hasAdvanced)
-      return anilist.fetchTrendingAnime(page(req), PER_PAGE)
+      return fetchAniListFeed('trending', page(req))
 
     // Split selected chips into real AniList genres vs tags (e.g. Isekai).
     const genres = chips.filter((c) => ANILIST_GENRES.has(c))
@@ -403,24 +401,19 @@ app.get(
   }),
 )
 
-// Dub availability — fetched separately by the detail page AFTER it paints, so
-// the slow/flaky HiAnime dub check never delays the first render. `?title=…`
-// comes from the metadata the page already has. Returns null when unknown
-// (→ the page stays dub-first, hiding Dub only when we positively know it's
-// sub-only).
+// Dub availability. The detail page fetches this after it paints. The HiAnime
+// check behind it is gone (the site has been unreachable since 2026-11), so the
+// answer is always null = unknown, and the page stays dub-first. Dub detection
+// for the player now lives in the browser (src/dubInfo.js).
 app.get(
   '/api/dub/:id',
-  route(async (req) => {
-    const dubAvailable = await checkDubAvailable((req.query.title || '').toString())
-    return { dubAvailable }
-  }),
+  route(async () => ({ dubAvailable: null })),
 )
 
 // ─── M1 · Custom-player stream resolver ──────────────────────────────────────
 // Turns (AniList id, episode number, sub/dub) into a real .m3u8 URL + subtitle
 // tracks so OUR OWN hls.js player (M3) can play it with a 2-min pre-load buffer,
-// a real subtitle-language menu, and no pop-up ads. Built on the same
-// AniList→HiAnime mapper the rest of the server already uses.
+// a real subtitle-language menu, and no pop-up ads. The source is anitaku.io.
 //
 //   GET /api/stream?anilist=<id>&ep=<n>&type=sub|dub
 //   →   { ok:true, m3u8, subtitles:[{lang,url}], headers, provider, type }
@@ -442,14 +435,8 @@ const DEMO_STREAM = {
   provider: 'demo (Apple HLS example)',
 }
 
-// Primary resolver: the maintained `aniwatch` HiAnime scraper. Consumet's own
-// providers are currently rotted (every source times out even from a datacenter
-// IP — confirmed on Render 2026-07-27), so aniwatch is tried first and Consumet
-// is only a last-ditch fallback below.
-const hianime = new HiAnime.Scraper()
-
-// Lightweight AniList title lookup (romaji + english) so we can search HiAnime,
-// which is title-based (no AniList-id mapping). Cached with the rest of the meta.
+// Lightweight AniList title lookup (romaji, english, synonyms) so we can search
+// anitaku.io, which is title-based (no AniList-id mapping).
 function fetchTitles(id) {
   return cached(`titles:${id}`, CACHE_META, async () => {
     const query = `query($id:Int){Media(id:$id,type:ANIME){title{romaji english}synonyms format}}`
@@ -463,95 +450,8 @@ function fetchTitles(id) {
   })
 }
 
-// Loose title key for matching AniList titles against HiAnime search results.
+// Loose title key for matching AniList titles against search results.
 const norm = (s) => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
-
-async function resolveViaAniwatch({ anilistId, episode, type }) {
-  const category = type === 'dub' ? 'dub' : 'sub'
-  const meta = await withTimeout(fetchTitles(anilistId), 8000, 'AniList title')
-  const titles = [meta?.title?.english, meta?.title?.romaji].filter(Boolean)
-  if (!titles.length) throw new Error('No title for that AniList id')
-
-  // 1) Find the matching anime on HiAnime by title.
-  let anime = null
-  for (const t of titles) {
-    const r = await withTimeout(hianime.search(t), 12000, 'search')
-    const list = r?.animes ?? []
-    if (!list.length) continue
-    anime =
-      list.find((a) => norm(a.name) === norm(t)) ||
-      list.find((a) => norm(a.jname) === norm(t)) ||
-      list[0]
-    if (anime) break
-  }
-  if (!anime?.id) throw new Error('Title not found on source')
-
-  // 2) Episode list → the requested number.
-  const eps = await withTimeout(hianime.getEpisodes(anime.id), 12000, 'episodes')
-  const ep = (eps?.episodes ?? []).find((e) => Number(e.number) === Number(episode))
-  if (!ep?.episodeId) throw new Error(`Episode ${episode} not found`)
-
-  // 3) Pick a sub/dub server, then resolve its sources (try each until one works).
-  const servers = await withTimeout(hianime.getEpisodeServers(ep.episodeId), 12000, 'servers')
-  const avail = servers?.[category] ?? []
-  if (!avail.length) throw new Error(`No ${category} stream for episode ${episode}`)
-  let data = null
-  let lastErr = null
-  for (const s of avail) {
-    try {
-      data = await withTimeout(
-        hianime.getEpisodeSources(ep.episodeId, s.serverName, category),
-        15000,
-        `sources (${s.serverName})`,
-      )
-      if (data?.sources?.length) break
-    } catch (e) {
-      lastErr = e
-    }
-  }
-  const m3u8 =
-    data?.sources?.find((s) => s.isM3U8)?.url || data?.sources?.[0]?.url
-  if (!m3u8) throw new Error(lastErr?.message || 'No playable stream found')
-  return {
-    ok: true,
-    m3u8,
-    // Subtitle tracks power the real language menu in our player (M3).
-    subtitles: (data?.subtitles ?? [])
-      .filter((s) => s?.url && (s.lang || '').toLowerCase() !== 'thumbnails')
-      .map((s) => ({ lang: s.lang, url: s.url })),
-    // The CDN often needs these (Referer/Origin) — the M2 proxy forwards them.
-    headers: data?.headers ?? {},
-    intro: data?.intro ?? null,
-    provider: 'hianime(aniwatch)',
-    type: category,
-  }
-}
-
-// Last-ditch fallback via Consumet's AniList→HiAnime mapper (kept in case
-// aniwatch breaks but Consumet's source is briefly alive).
-async function resolveViaConsumet({ anilistId, episode, type }) {
-  const dub = type === 'dub'
-  const info = await withTimeout(anilist.fetchAnimeInfo(anilistId, dub), 15000, 'anime info')
-  const match = (info?.episodes ?? []).find((e) => Number(e.number) === Number(episode))
-  if (!match) throw new Error(`Episode ${episode} not found (${dub ? 'dub' : 'sub'})`)
-  const data = await withTimeout(anilist.fetchEpisodeSources(match.id), 15000, 'episode sources')
-  const sources = data?.sources ?? []
-  const m3u8 =
-    sources.find((s) => s.quality === 'auto' && s.isM3U8)?.url ||
-    sources.find((s) => s.isM3U8)?.url ||
-    sources[0]?.url
-  if (!m3u8) throw new Error('No playable stream found')
-  return {
-    ok: true,
-    m3u8,
-    subtitles: (data?.subtitles ?? [])
-      .filter((s) => s?.url && (s.lang || '').toLowerCase() !== 'thumbnails')
-      .map((s) => ({ lang: s.lang, url: s.url })),
-    headers: data?.headers ?? {},
-    provider: 'hianime(consumet)',
-    type: dub ? 'dub' : 'sub',
-  }
-}
 
 // ─── anitaku.io resolver ─────────────────────────────────────────────────────
 // A WordPress site whose episodes are single 720p MP4s (subtitles burned in)
@@ -682,28 +582,9 @@ async function resolveViaAnitaku({ anilistId, episode, type }) {
   throw new Error('No playable video on that episode page')
 }
 
-// HiAnime has been unreachable since 2026-11, and trying it costs ~25s before
-// the player can fall back. STREAM_HIANIME=1 turns it back on if it returns.
-const USE_HIANIME = process.env.STREAM_HIANIME === '1'
-
-async function resolveStream(opts) {
-  if (!USE_HIANIME) return resolveViaAnitaku(opts)
-  try {
-    return await resolveViaAnitaku(opts)
-  } catch {
-    // Not on anitaku.io: try HiAnime below.
-  }
-  try {
-    return await resolveViaAniwatch(opts)
-  } catch (err) {
-    // aniwatch failed — try Consumet before giving up.
-    try {
-      return await resolveViaConsumet(opts)
-    } catch {
-      throw err // surface the primary (aniwatch) error, it's the informative one
-    }
-  }
-}
+// anitaku.io is the only episode source. HiAnime (the aniwatch / Consumet
+// scrapers) was removed on 2026-12-08: unreachable since 2026-11.
+const resolveStream = (opts) => resolveViaAnitaku(opts)
 
 app.get(
   '/api/stream',

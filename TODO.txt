@@ -1,12 +1,12 @@
 ========================================================
  BloodFang (was DevilApp) — Pending Work & Forward Roadmap
- Last updated: 2026-12-07
+ Last updated: 2026-12-08
  STATUS: LIVE at https://bloodfang-anime.web.app since 2026-07-15
          (Firebase static build, direct AniList, Vidnest embeds).
          Full local app: npm run prod (:3001). Our own player
-         "BloodFang (beta)" plays locally only; a helper server for
-         it on the live site is an OPEN OWNER DECISION (deploy vs
-         shelve). Code moved 2026-12-07 to
+         "BloodFang (beta)" is LOCAL-ONLY by owner decision
+         (2026-12-08): public helper server SHELVED, no Render.
+         Code moved 2026-12-07 to
          D:\SS_Files\Jarvis_AI_Chotu\AnimeBox (team blade/pixel/guard).
 ========================================================
 
@@ -21,6 +21,7 @@ Core app is complete and verified:
   - In-app embed video player (Vidnest / VidLink / VidSrc)
   - Dub-first playback (hides Dub when unavailable)
   - Multi-provider fallback (HiAnime -> AnimePahe -> AnimeKai)
+    (all removed later; the last of it, HiAnime, on 2026-12-08)
   - Continue Watching history
   - Browser Back -> browse, Forward -> reopen anime
   - Single-port production build:  npm run prod  ->  http://localhost:3001
@@ -107,12 +108,13 @@ PRIORITY 3 — Polish / later
  WAITING ON UPSTREAM  (no action — code already done)
 --------------------------------------------------------
   - Auto-hide Dub for sub-only titles
-      Coded; activates automatically when HiAnime dub-check
-      source recovers.
+      DROPPED 2026-12-08: the HiAnime dub check was removed;
+      /api/dub now always answers "unknown". The browser-side
+      "Dub not available" popup (src/dubInfo.js) covers this.
 
   - Raw in-app streaming (Consumet)
-      Depends on scraper providers being up; embed player
-      (Vidnest) is the reliable path meanwhile.
+      DROPPED 2026-12-08: Consumet removed. Our own player uses
+      anitaku.io (local build only); embeds stay the live path.
 
 
 --------------------------------------------------------
@@ -300,6 +302,7 @@ LOW VALUE (nice-to-have)
       Cloudflare-challenged). 2026-07-30: added /api/probe to classify
       the block (JS challenge vs IP block) — not yet read, because
       Render stopped auto-deploying. Next: get the probe live, read it.
+      (Dropped: /api/probe was removed on 2026-12-08 with HiAnime.)
 
 --------------------------------------------------------
  FIXED 2026-11-08
@@ -316,17 +319,19 @@ LOW VALUE (nice-to-have)
       Default server where a backend exists; Vidnest is the automatic fallback.
       Details: CUSTOM_PLAYER_PLAN.md "Source test 2026-11-09".
       Popup + auto-Sub when a dub is missing (src/dubInfo.js), live site too.
-      LIVE SITE: 2-min buffer needs a helper server + VITE_STREAM_API.
-      OPEN OWNER DECISION: deploy the helper server (render.yaml on Render,
-      never deployed for this) and test anitaku.io from it, or shelve it.
-      Steps: CUSTOM_PLAYER_PLAN.md "Next steps".
+      LIVE SITE: 2-min buffer would need a helper server + VITE_STREAM_API.
+      DECIDED 2026-12-08 (owner): SHELVED for the live site, local-only.
+      Why: needs the owner's own hosting account, and relaying unofficial
+      streams publicly carries legal/ToS risk. No Render deploy.
+      Same day: HiAnime path removed (consumet, aniwatch, STREAM_HIANIME,
+      /api/probe); anitaku.io is the only source.
 
 --------------------------------------------------------
  HOUSEKEEPING (user action)
 --------------------------------------------------------
   [ ] Delete/suspend the free Render service `bloodfang-api` in the
-      Render dashboard if the custom player stays shelved (nothing in
-      the live app points to it).
+      Render dashboard: the public player is shelved (2026-12-08), so
+      it is no longer needed (nothing in the live app points to it).
 
 --------------------------------------------------------
  STATUS
@@ -338,8 +343,9 @@ LOW VALUE (nice-to-have)
   Cloud sync (Google login) DONE & LIVE (2026-07-16).
   Custom player: shelved at M1 in July; since 2026-11-09 our own
   player "BloodFang (beta)" plays real anime LOCALLY (anitaku.io,
-  720p, 2-min buffer). Live site still plays via Vidnest; the helper
-  server it would need is an open owner decision.
+  720p, 2-min buffer). Live site plays via Vidnest. 2026-12-08:
+  owner SHELVED the public player (local-only, no helper server).
+  Server: home feeds now cached 5 min; consumet/aniwatch removed.
   Last live deploy: 2026-11-09 (dub popup + ?ep fix).
   Moved 2026-12-07 into D:\SS_Files\Jarvis_AI_Chotu\AnimeBox (Chotu
   repo, history kept); the live site still deploys from the

@@ -1,5 +1,10 @@
 # M4 — Deploy the BloodFang backend FREE on Oracle Cloud (step by step)
 
+> **⏹️ SHELVED 2026-12-08 (owner decision): not to be deployed.** Our own player
+> stays local-only (`npm run prod`); the live site keeps the embed server. Why:
+> a public helper needs the owner's hosting account, and relaying unofficial
+> streams publicly carries legal/ToS risk. This guide is kept for reference only.
+
 This puts our streaming API (`/api/stream`, and later `/api/proxy`) online 24/7
 on a **$0 "Always Free"** Oracle server, behind HTTPS, and points the app at it.
 This is also where **M1 finally gets verified** — the server's datacenter IP can
@@ -145,10 +150,8 @@ curl -s "https://YOUR_DOMAIN/api/stream?anilist=154587&ep=1&type=sub"
 **Expected:** `{"ok":true,"m3u8":"https://...","subtitles":[...],...}`.
 
 - `ok:true` with an `m3u8` → **M1 is verified.** 🎯 Move on to M2 (CORS proxy).
-- `ok:false` on everything → the Consumet providers are rotted even from the
-  datacenter. That's the pre-agreed fallback: swap the resolver to the
-  maintained **`aniwatch`** package (same `/api/stream` contract). Tell me and
-  I'll do that swap.
+- `ok:false` on everything → the source (anitaku.io) is blocking the server or
+  is down. Not a setup problem; send the output to the team.
 
 ---
 

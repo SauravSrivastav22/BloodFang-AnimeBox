@@ -1,5 +1,10 @@
 # M4 (no-card) — Deploy the backend FREE on Koyeb or Render
 
+> **⏹️ SHELVED 2026-12-08 (owner decision): not to be deployed.** Our own player
+> stays local-only (`npm run prod`); the live site keeps the embed server. Why:
+> a public helper needs the owner's hosting account, and relaying unofficial
+> streams publicly carries legal/ToS risk. This guide is kept for reference only.
+
 The card-free path for the streaming API (`/api/stream`, later `/api/proxy`).
 **No credit card, no SSH, no firewall, no Linux commands** — connect GitHub and
 it deploys itself from the `Dockerfile` in this repo. This is also where **M1
@@ -66,7 +71,7 @@ Bash):
 ```bash
 # 1) is the API up?  (first hit may take ~40s if it was asleep)
 curl -s https://YOUR_URL/api/health
-#    → {"ok":true}
+#    → {"ok":true,"resolver":"anitaku",...}
 
 # 2) does the resolver return a real stream?
 curl -s "https://YOUR_URL/api/stream?anilist=21&ep=1&type=sub"
@@ -76,10 +81,8 @@ curl -s "https://YOUR_URL/api/stream?anilist=154587&ep=1&type=sub"
 **Read the result:**
 - `{"ok":true,"m3u8":"https://...","subtitles":[...]}` → 🎯 **M1 VERIFIED.** We move
   to **M2** (the CORS proxy).
-- `{"ok":false,...}` on **every** title → the Consumet providers are rotted even
-  from the datacenter. That's the pre-agreed fallback: I swap the resolver to the
-  maintained **`aniwatch`** package (same `/api/stream` contract, no change for
-  you). Just paste me the output.
+- `{"ok":false,...}` on **every** title → the source (anitaku.io) is blocking
+  the host or is down. Not a deploy problem; paste the output to the team.
 
 ---
 
@@ -99,7 +102,7 @@ can also hit "Redeploy" in their dashboard.)
 - **First request very slow** → normal on free tier (waking from sleep). Later
   requests are fast.
 - **`/api/stream` returns `ok:false` everywhere** → not a deploy problem; it's the
-  upstream source. Send me the output and I'll switch to the `aniwatch` resolver.
+  upstream source (anitaku.io). Send the output to the team.
 
 ---
 
