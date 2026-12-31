@@ -45,6 +45,9 @@ export default function NativePlayer({ anilistId, episode, type, onFail, onEnded
   const videoRef = useRef(null)
   const hlsRef = useRef(null)
   const stopMp4Ref = useRef(null)
+  // False until the resume seek has been applied: the save loop must not
+  // overwrite the saved spot with 0, 1, 2… while the stream is still starting.
+  const resumedRef = useRef(false)
   const [status, setStatus] = useState('resolving') // resolving | loading | ready | error
   const [error, setError] = useState('')
   const [provider, setProvider] = useState('')
@@ -67,6 +70,7 @@ export default function NativePlayer({ anilistId, episode, type, onFail, onEnded
     setSubOptions([])
     setSubKey('off')
     setExtSubs([])
+    resumedRef.current = false
 
     const fail = (reason) => {
       if (cancelled) return
@@ -89,7 +93,17 @@ export default function NativePlayer({ anilistId, episode, type, onFail, onEnded
       const resume = loadPos(anilistId, episode)
       const onReady = () => {
         if (cancelled) return
-        if (resume > 5 && video.duration && resume < video.duration - 10) video.currentTime = resume
+        const seekToResume = () => {
+          if (cancelled) return
+          if (resume > 5 && video.duration && resume < video.duration - 10) video.currentTime = resume
+          resumedRef.current = true
+        }
+        // HLS reports ready (MANIFEST_PARSED) before the duration is known; wait
+        // for the metadata so the resume isn't skipped. If the metadata is already
+        // in (fast/cached manifest), go now, or saving would never switch on.
+        if (video.readyState >= HTMLMediaElement.HAVE_METADATA || (Number.isFinite(video.duration) && video.duration > 0))
+          seekToResume()
+        else video.addEventListener('loadedmetadata', seekToResume, { once: true })
         setStatus('ready')
         video.play().catch(() => {}) // autoplay may be blocked — user presses play
       }
@@ -196,7 +210,7 @@ export default function NativePlayer({ anilistId, episode, type, onFail, onEnded
         if (v.buffered.start(i) <= t + 0.5 && v.buffered.end(i) > end) end = v.buffered.end(i)
       }
       setAhead(Math.max(0, end - t))
-      if (!v.paused && t > 0) savePos(anilistId, episode, t)
+      if (!v.paused && t > 0 && resumedRef.current) savePos(anilistId, episode, t)
     }, 1000)
     return () => clearInterval(id)
   }, [anilistId, episode])
