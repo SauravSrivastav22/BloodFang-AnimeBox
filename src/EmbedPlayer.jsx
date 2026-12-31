@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { getSettings } from './settings'
 import { HAS_STREAM_API } from './api'
 import NativePlayer from './NativePlayer'
+import BloodPlayer from './player/BloodPlayer'
 import { findDubGap } from './dubInfo'
 
 // Free in-app anime playback via third-party embed sources, keyed by AniList/MAL
@@ -63,13 +64,35 @@ function initialServerIdx() {
   return i >= 0 ? i : 0
 }
 
+// Which of our own players to show: the new BloodFang player unless Settings
+// says 'classic', or the page has ?player=classic (quick fallback/debug switch).
+function useBloodPlayer() {
+  try {
+    const q = new URLSearchParams(window.location.search).get('player')
+    if (q === 'classic') return false
+    if (q === 'bloodfang') return true
+  } catch {
+    /* no window.location (tests) */
+  }
+  return getSettings().player !== 'classic'
+}
+
 function dubGapMessage(gap, episode) {
   return gap.kind === 'episode'
     ? `Episode ${episode} isn’t dubbed yet (the dub has reached episode ${gap.lastDubbed}). Only Sub is available.`
     : 'This anime has no dub. Only Sub is available.'
 }
 
-export default function EmbedPlayer({ anilistId, malId, episode, dubAvailable = true }) {
+export default function EmbedPlayer({
+  anilistId,
+  malId,
+  episode,
+  dubAvailable = true,
+  title = '',
+  hasNext = false,
+  onEnded,
+}) {
+  const bloodPlayer = useBloodPlayer()
   const [serverIdx, setServerIdx] = useState(initialServerIdx)
   // Default audio = DUB (the user's Settings preference, which defaults to Dub),
   // unless the title has no dub or the user explicitly set Sub in Settings. If a
@@ -249,11 +272,21 @@ export default function EmbedPlayer({ anilistId, malId, episode, dubAvailable = 
         )}
 
       {server.native ? (
-        <p className="embed-note">
-          ▶ BloodFang’s own player (beta): pre-loads ~2 minutes ahead, with its own
-          Quality and Subtitles menus below the video and no pop-up ads. If an episode
-          can’t be found it switches back to an embed server automatically.
-        </p>
+        bloodPlayer ? (
+          <p className="embed-note">
+            ▶ BloodFang player (beta): pre-loads ~2 minutes ahead, no pop-up ads. Click
+            the video to focus it, then use the keyboard: Space play/pause, ← → 5 s,
+            J / L 10 s, F fullscreen, C subtitles. ⚙ has quality, speed, subtitles and
+            autoplay. If an episode can’t be found it offers Retry or switches back to
+            an embed server.
+          </p>
+        ) : (
+          <p className="embed-note">
+            ▶ BloodFang’s own player (beta): pre-loads ~2 minutes ahead, with its own
+            Quality and Subtitles menus below the video and no pop-up ads. If an episode
+            can’t be found it switches back to an embed server automatically.
+          </p>
+        )
       ) : (
         <>
           <p className="embed-note">
@@ -284,6 +317,22 @@ export default function EmbedPlayer({ anilistId, malId, episode, dubAvailable = 
             Checking audio…
           </div>
         </div>
+      ) : server.native && bloodPlayer ? (
+        <BloodPlayer
+          anilistId={anilistId}
+          episode={episode}
+          type={audio}
+          title={title}
+          onFail={onNativeFail}
+          onEnded={onEnded}
+          hasNext={hasNext}
+          sources={SERVERS.map((s) => ({ key: s.key, label: s.label }))}
+          currentSource={server.key}
+          onSource={(key) => {
+            const i = SERVERS.findIndex((s) => s.key === key)
+            if (i >= 0) pickServer(i)
+          }}
+        />
       ) : server.native ? (
         <NativePlayer
           anilistId={anilistId}

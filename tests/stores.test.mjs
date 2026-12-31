@@ -163,8 +163,30 @@ test('blood: reset empties the vial; bad stored values read as 0..MAX', () => {
 })
 
 // ── settings.js ───────────────────────────────────────────────────────────────
-test('settings: defaults (dub audio, loader + animations on, adult off)', () => {
-  assert.deepEqual(settings.getSettings(), { audio: 'dub', loader: true, animations: true, adult: false })
+const SETTINGS_DEFAULTS = {
+  audio: 'dub',
+  loader: true,
+  animations: true,
+  adult: false,
+  player: 'bloodfang',
+  autoNext: true,
+  subSize: 'm',
+}
+
+test('settings: defaults (dub audio, loader + animations on, adult off, BloodFang player)', () => {
+  assert.deepEqual(settings.getSettings(), SETTINGS_DEFAULTS)
+})
+
+test('settings: old saved settings (no player keys) gain the new defaults; a saved choice is kept', () => {
+  store.set('bloodfang:settings', JSON.stringify({ audio: 'sub', loader: false, animations: true, adult: false }))
+  assert.deepEqual(settings.getSettings(), { ...SETTINGS_DEFAULTS, audio: 'sub', loader: false })
+  store.set('bloodfang:settings', JSON.stringify({ player: 'classic', autoNext: false, subSize: 'xl' }))
+  const s = settings.getSettings()
+  assert.equal(s.player, 'classic')
+  assert.equal(s.autoNext, false)
+  assert.equal(s.subSize, 'xl')
+  assert.equal(s.audio, 'dub')
+  store.delete('bloodfang:settings')
 })
 
 test('settings: setSettings merges, persists, and fires the settings + datachange events', () => {
@@ -184,7 +206,7 @@ test('settings: setSettings merges, persists, and fires the settings + datachang
 
 test('settings: applySettings (cloud pull) fills defaults and does not fire datachange', () => {
   assert.equal(countEvents('bloodfang:datachange', () => settings.applySettings({ adult: true })), 0)
-  assert.deepEqual(settings.getSettings(), { audio: 'dub', loader: true, animations: true, adult: true })
+  assert.deepEqual(settings.getSettings(), { ...SETTINGS_DEFAULTS, adult: true })
 })
 
 test('settings: corrupt storage falls back to defaults', () => {

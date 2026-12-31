@@ -10,6 +10,9 @@ const DEFAULTS = {
   loader: true, // show the blood "Summoning…" loader on clicks
   animations: true, // 3D card/hero animations (also gated by reduced-motion)
   adult: false, // include 18+ titles in search/browse results
+  player: 'bloodfang', // our own player: 'bloodfang' (new controls) | 'classic' (old browser controls)
+  autoNext: true, // play the next episode when one ends (BloodFang player)
+  subSize: 'm', // subtitle size in the BloodFang player: 's' | 'm' | 'l' | 'xl'
 }
 
 export function getSettings() {

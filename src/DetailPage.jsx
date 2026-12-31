@@ -121,6 +121,8 @@ export default function DetailPage({ id, onBack, onOpen, startEpisode = null, on
   // Ignored while typing in a field.
   useEffect(() => {
     const onKey = (e) => {
+      // The player handles its own keys (arrows = seek) while it has focus.
+      if (e.defaultPrevented) return
       const tag = document.activeElement?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
       if (e.key === 'Escape') return onBack?.()
@@ -275,6 +277,9 @@ export default function DetailPage({ id, onBack, onOpen, startEpisode = null, on
             malId={info.malId}
             episode={activeEp}
             dubAvailable={dubAvailable !== false}
+            title={`${title} · Episode ${activeEp}`}
+            hasNext={Boolean(nextEp)}
+            onEnded={() => nextEp && play(nextEp)}
           />
         </section>
       )}

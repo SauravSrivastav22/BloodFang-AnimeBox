@@ -416,7 +416,8 @@ app.get(
 // a real subtitle-language menu, and no pop-up ads. The source is anitaku.io.
 //
 //   GET /api/stream?anilist=<id>&ep=<n>&type=sub|dub
-//   →   { ok:true, m3u8, subtitles:[{lang,url}], headers, provider, type }
+//   →   { ok:true, m3u8|url, kind?, subtitles:[{lang,url}], burnedSubs?,
+//         intro:{start,end}|null, outro:{start,end}|null, headers, provider, type }
 //   or  { ok:false, error }   ← frontend falls back to the embed player
 //
 // Stream links expire quickly, so results are cached only briefly. Failures are
@@ -431,7 +432,10 @@ const DEMO_STREAM = {
   m3u8: 'https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8',
   subtitles: [],
   headers: {},
-  intro: null,
+  // Made-up skip windows (the clip is 600 s) so the player's Skip intro /
+  // Skip outro buttons can be tested. Real sources send null when unknown.
+  intro: { start: 5, end: 35 },
+  outro: { start: 570, end: 600 },
   provider: 'demo (Apple HLS example)',
 }
 
@@ -573,6 +577,9 @@ async function resolveViaAnitaku({ anilistId, episode, type }) {
         url: video.url,
         kind: 'mp4',
         subtitles: [],
+        burnedSubs: true, // subtitles are drawn into the picture: no on/off switch
+        intro: null, // anitaku gives no intro/outro times
+        outro: null,
         headers: {},
         provider: `anitaku.io · ${video.quality} · subtitles in the video`,
         type: dub ? 'dub' : 'sub',
