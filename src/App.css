@@ -1394,6 +1394,33 @@ body {
   accent-color: var(--accent);
   cursor: pointer;
 }
+.settings-row select {
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--accent-2);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 0.8rem;
+  cursor: pointer;
+  outline: none;
+}
+.settings-row select:hover,
+.settings-row select:focus-visible {
+  border-color: var(--accent);
+}
+.settings-sub {
+  margin: 0.7rem 0 0.1rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.settings-sub + .settings-row {
+  border-top: 0;
+}
 
 /* Account (Google sign-in) control in the header */
 .account-btn {

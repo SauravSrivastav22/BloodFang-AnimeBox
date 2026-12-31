@@ -13,12 +13,14 @@ WORKDIR /app
 # Install production deps only (skips vite/oxlint/etc.). Copy manifests first so
 # this layer caches unless dependencies change.
 COPY package.json package-lock.json ./
-RUN npm install --omit=dev
+RUN npm ci --omit=dev
 
 # The API code. "type":"module" comes from package.json (already copied).
 COPY server ./server
 
 ENV NODE_ENV=production
+# Run as the image's unprivileged user, not root.
+USER node
 # Documentation only — the platform overrides with its own $PORT.
 EXPOSE 8000
 

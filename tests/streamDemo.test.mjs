@@ -96,3 +96,30 @@ test('no outbound request or socket was attempted', () => {
   assert.deepEqual(unexpected, [])
   assert.deepEqual(sockets, [])
 })
+
+// ── Relay rules in dev + demo mode (NODE_ENV unset, STREAM_DEMO=1) ─────────────
+test('dev mode: localhost origins allowed, live origins allowed, others not', async () => {
+  const { isAllowedOrigin } = await import('../server/index.js')
+  assert.equal(isAllowedOrigin('http://localhost:5173'), true)
+  assert.equal(isAllowedOrigin('http://127.0.0.1:3091'), true)
+  assert.equal(isAllowedOrigin('https://bloodfang-anime.web.app'), true)
+  assert.equal(isAllowedOrigin('https://localhost:5173'), false)
+  assert.equal(isAllowedOrigin('http://localhost.evil.io'), false)
+  assert.equal(isAllowedOrigin('https://evil.example'), false)
+})
+
+test('demo mode: the Apple test-stream host is allowed in the relay', async () => {
+  const { proxyHostAllowed } = await import('../server/index.js')
+  assert.equal(proxyHostAllowed('devstreaming-cdn.apple.com'), true)
+  assert.equal(proxyHostAllowed('r1.googlevideo.com'), true)
+  assert.equal(proxyHostAllowed('apple.com'), false)
+  assert.equal(proxyHostAllowed('example.com'), false)
+})
+
+test('dev mode: rate limits are off by default (25 stream calls, no 429)', async () => {
+  for (let i = 0; i < 25; i++) {
+    const res = await fetch(base + '/api/stream?anilist=21&ep=1')
+    assert.equal(res.status, 200, `request ${i + 1}`)
+    await res.arrayBuffer()
+  }
+})

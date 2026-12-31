@@ -22,7 +22,12 @@ browser never hits those sources directly (avoids CORS, keeps the frontend clean
 - ▶️ **In-app player** with multiple embed servers + auto-recovery, Sub/Dub
 - 🎞️ **BloodFang (beta)** — our own ad-free player with a 2-minute buffer,
   quality + subtitle menus; falls back to an embed server when it can't play
-  (local build only, by decision)
+  (local build only, by decision). Its BloodFang controls add skip intro/outro,
+  auto-play next episode, double-tap to seek on touch, picture-in-picture,
+  playback speed, a subtitle-size setting and keyboard shortcuts (Space/K play,
+  ←/→ 5 s, J/L 10 s, ↑/↓ volume, M mute, F fullscreen, P picture-in-picture,
+  C subtitles, S skip, Shift+N next, &lt;/&gt; speed, 0–9 jump). Settings →
+  "BloodFang player" switches between these controls and the classic ones.
 - 🔈 **"Dub not available" notice** — switches to Sub when an episode has no dub
 - ⏳ **Unaired episodes** are greyed out; Next / → stop at the latest aired one
 - ⏭️ **Prev / Next episode**, episode **range pagination** for long series,

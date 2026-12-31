@@ -233,6 +233,7 @@ export default function BloodPlayer({
         const at = resumeTime(saved, video.duration)
         if (at) {
           video.currentTime = at
+          setTime(at) // show it now, not when the first frame arrives
           flash(`Resumed at ${formatTime(at)}`)
         }
         setStatus('ready')

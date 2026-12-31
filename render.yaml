@@ -12,3 +12,7 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Sites allowed to call the API from a browser (comma-separated). Add
+      # http://localhost:4173 only for a staging check, then remove it.
+      - key: ALLOWED_ORIGINS
+        value: https://bloodfang-anime.web.app,https://bloodfang-anime.firebaseapp.com

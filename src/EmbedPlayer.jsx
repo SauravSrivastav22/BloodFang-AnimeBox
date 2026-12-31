@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { getSettings } from './settings'
+import { getSettings, SETTINGS_EVENT } from './settings'
 import { HAS_STREAM_API } from './api'
 import NativePlayer from './NativePlayer'
 import BloodPlayer from './player/BloodPlayer'
@@ -66,7 +66,8 @@ function initialServerIdx() {
 
 // Which of our own players to show: the new BloodFang player unless Settings
 // says 'classic', or the page has ?player=classic (quick fallback/debug switch).
-function useBloodPlayer() {
+// The URL wins over Settings.
+function playerFromUrl() {
   try {
     const q = new URLSearchParams(window.location.search).get('player')
     if (q === 'classic') return false
@@ -74,7 +75,17 @@ function useBloodPlayer() {
   } catch {
     /* no window.location (tests) */
   }
-  return getSettings().player !== 'classic'
+  return null
+}
+// Follows Settings live: switching Player style swaps the open player at once.
+function useBloodPlayer() {
+  const [fromSettings, setFromSettings] = useState(() => getSettings().player !== 'classic')
+  useEffect(() => {
+    const on = (e) => setFromSettings((e.detail || getSettings()).player !== 'classic')
+    window.addEventListener(SETTINGS_EVENT, on)
+    return () => window.removeEventListener(SETTINGS_EVENT, on)
+  }, [])
+  return playerFromUrl() ?? fromSettings
 }
 
 function dubGapMessage(gap, episode) {

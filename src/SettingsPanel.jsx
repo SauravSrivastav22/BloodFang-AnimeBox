@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { getSettings, setSettings } from './settings'
+import { HAS_STREAM_API } from './api'
 
 // Gear button in the header → a small preferences popover. Changes persist and
 // broadcast immediately (see settings.js), so the loader/player/animations pick
@@ -82,6 +83,36 @@ export default function SettingsPanel() {
               onChange={(e) => update({ adult: e.target.checked })}
             />
           </label>
+          {/* Our own player only exists where a stream backend does (local build). */}
+          {HAS_STREAM_API && (
+            <>
+              <h4 className="settings-sub">BloodFang player</h4>
+              <label className="settings-row">
+                <span>Player style</span>
+                <select value={s.player} onChange={(e) => update({ player: e.target.value })}>
+                  <option value="bloodfang">BloodFang</option>
+                  <option value="classic">Classic</option>
+                </select>
+              </label>
+              <label className="settings-row">
+                <span>Auto-play next episode</span>
+                <input
+                  type="checkbox"
+                  checked={s.autoNext}
+                  onChange={(e) => update({ autoNext: e.target.checked })}
+                />
+              </label>
+              <label className="settings-row">
+                <span>Subtitle size</span>
+                <select value={s.subSize} onChange={(e) => update({ subSize: e.target.value })}>
+                  <option value="s">Small</option>
+                  <option value="m">Medium</option>
+                  <option value="l">Large</option>
+                  <option value="xl">Extra large</option>
+                </select>
+              </label>
+            </>
+          )}
         </div>
       )}
     </div>

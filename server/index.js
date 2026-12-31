@@ -13,7 +13,67 @@ const DIST_DIR = path.join(__dirname, '..', 'dist')
 const HAS_BUILD = fs.existsSync(path.join(DIST_DIR, 'index.html'))
 
 const app = express()
-app.use(cors())
+
+// ─── Access rules ────────────────────────────────────────────────────────────
+// Browsers may call this API only from the live site (or ALLOWED_ORIGINS), plus
+// localhost while developing. Requests with no Origin (our own same-origin
+// pages, curl) get no CORS header and simply work as before.
+const IS_PROD = process.env.NODE_ENV === 'production'
+const LIVE_ORIGINS = 'https://bloodfang-anime.web.app,https://bloodfang-anime.firebaseapp.com'
+const ALLOWED_ORIGINS = new Set(
+  (process.env.ALLOWED_ORIGINS || LIVE_ORIGINS)
+    .split(',')
+    .map((s) => s.trim().replace(/\/$/, ''))
+    .filter(Boolean),
+)
+const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/
+export const isAllowedOrigin = (origin) =>
+  Boolean(origin) && (ALLOWED_ORIGINS.has(origin) || (!IS_PROD && LOCAL_ORIGIN.test(origin)))
+
+// Behind a host's load balancer (Render etc.) the client IP is in
+// X-Forwarded-For. Only trust it in production, so nobody can fake it locally.
+app.set('trust proxy', process.env.TRUST_PROXY ? Number(process.env.TRUST_PROXY) : IS_PROD ? 1 : false)
+
+app.use(
+  cors({
+    origin: (origin, cb) => cb(null, isAllowedOrigin(origin)),
+    methods: ['GET', 'HEAD'],
+    exposedHeaders: ['Content-Range', 'Content-Length', 'Accept-Ranges'],
+  }),
+)
+
+// Per-IP fixed-window rate limits. On by default in production; RATE_LIMIT=on
+// or off overrides. No timers: windows reset lazily when a request comes in.
+const RATE_LIMIT = (process.env.RATE_LIMIT || (IS_PROD ? 'on' : 'off')) === 'on'
+export function rateLimiter(max, windowMs = 60_000) {
+  const hits = new Map() // ip -> { start, n }
+  return (req, res, next) => {
+    if (!RATE_LIMIT) return next()
+    const now = Date.now()
+    const key = req.ip || 'unknown'
+    let h = hits.get(key)
+    if (!h || now - h.start >= windowMs) {
+      h = { start: now, n: 0 }
+      hits.set(key, h)
+      if (hits.size > 5000) {
+        for (const [k, v] of hits) if (now - v.start >= windowMs) hits.delete(k)
+      }
+    }
+    h.n += 1
+    if (h.n > max) {
+      res.setHeader('Retry-After', String(Math.ceil((h.start + windowMs - now) / 1000)))
+      return res.status(429).json({ error: 'Too many requests. Please slow down.' })
+    }
+    next()
+  }
+}
+const LIMITS = { stream: 20, proxy: 900, api: 120 } // requests per minute per IP
+app.use('/api/stream', rateLimiter(LIMITS.stream))
+app.use('/api/proxy', rateLimiter(LIMITS.proxy))
+const apiLimiter = rateLimiter(LIMITS.api)
+app.use('/api', (req, res, next) =>
+  /^\/(stream|proxy|health)(\/|$)/.test(req.path) ? next() : apiLimiter(req, res, next),
+)
 
 const PORT = process.env.PORT || 3001
 const PER_PAGE = 24
@@ -624,6 +684,47 @@ app.get(
 const PRIVATE_HOST =
   /^(localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$|\[?f[cd])/i
 
+// The relay only fetches from the hosts our sources actually use: Blogger's
+// video CDN (where anitaku's MP4s live), plus Apple's public test stream in
+// STREAM_DEMO mode. Everything else is refused, so this is not an open proxy.
+const PROXY_HOSTS = ['googlevideo.com', ...(STREAM_DEMO ? ['devstreaming-cdn.apple.com'] : [])]
+// A Referer is only forwarded when it points at a source we use.
+const REF_HOSTS = ['anitaku.io', 'blogger.com', ...PROXY_HOSTS]
+const hostIn = (list, host) => list.some((d) => host === d || host.endsWith(`.${d}`))
+export const proxyHostAllowed = (host) => hostIn(PROXY_HOSTS, String(host).toLowerCase())
+const MAX_REDIRECTS = 5
+// Relays running at once: per client IP and in total (a free instance has
+// little memory and bandwidth).
+const RELAY_PER_IP = 6
+const RELAY_TOTAL = 30
+const relaysByIp = new Map()
+let relaysTotal = 0
+
+class RelayError extends Error {
+  constructor(status, message) {
+    super(message)
+    this.status = status
+  }
+}
+
+// fetch() that follows redirects itself, so every hop is checked against
+// PROXY_HOSTS (a redirect can't lead the relay somewhere else).
+async function fetchAllowed(url, init) {
+  let current = url
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const u = new URL(current)
+    if (u.protocol !== 'https:' || PRIVATE_HOST.test(u.hostname) || !proxyHostAllowed(u.hostname)) {
+      throw new RelayError(403, 'url not allowed')
+    }
+    const r = await fetch(u.href, { ...init, redirect: 'manual' })
+    const loc = r.status >= 300 && r.status < 400 ? r.headers.get('location') : null
+    if (!loc) return { upstream: r, finalUrl: u.href }
+    await r.body?.cancel().catch(() => {})
+    current = new URL(loc, u).href
+  }
+  throw new RelayError(502, 'too many redirects')
+}
+
 function proxify(target, ref) {
   return `/api/proxy?url=${encodeURIComponent(target)}${ref ? `&ref=${encodeURIComponent(ref)}` : ''}`
 }
@@ -649,36 +750,54 @@ app.get('/api/proxy', async (req, res) => {
   } catch {
     return res.status(400).json({ error: 'bad url' })
   }
-  if (!/^https?:$/.test(target.protocol) || PRIVATE_HOST.test(target.hostname)) {
-    return res.status(400).json({ error: 'url not allowed' })
+  if (target.protocol !== 'https:' || PRIVATE_HOST.test(target.hostname) || !proxyHostAllowed(target.hostname)) {
+    return res.status(403).json({ error: 'url not allowed' })
   }
-  const ref = req.query.ref ? String(req.query.ref) : ''
+  let ref = ''
+  try {
+    const r = req.query.ref ? new URL(String(req.query.ref)) : null
+    if (r && r.protocol === 'https:' && hostIn(REF_HOSTS, r.hostname.toLowerCase())) ref = r.href
+  } catch {
+    /* bad referer: send none */
+  }
   const headers = { 'User-Agent': RELAY_UA }
   if (ref) {
     headers.Referer = ref
-    try {
-      headers.Origin = new URL(ref).origin
-    } catch {
-      /* ignore bad referer */
-    }
+    headers.Origin = new URL(ref).origin
   }
   if (req.headers.range) headers.Range = req.headers.range
 
+  const ip = req.ip || 'unknown'
+  if (relaysTotal >= RELAY_TOTAL || (relaysByIp.get(ip) || 0) >= RELAY_PER_IP) {
+    res.setHeader('Retry-After', '5')
+    return res.status(429).json({ error: 'Too many videos loading at once. Try again shortly.' })
+  }
+  relaysTotal += 1
+  relaysByIp.set(ip, (relaysByIp.get(ip) || 0) + 1)
+  let released = false
+  const release = () => {
+    if (released) return
+    released = true
+    relaysTotal -= 1
+    const n = (relaysByIp.get(ip) || 1) - 1
+    if (n > 0) relaysByIp.set(ip, n)
+    else relaysByIp.delete(ip)
+  }
+
   // Seeking in an MP4 drops the connection; stop the upstream download with it.
   const upstreamAbort = new AbortController()
-  res.on('close', () => upstreamAbort.abort())
+  res.on('close', () => {
+    upstreamAbort.abort()
+    release()
+  })
 
   try {
-    const upstream = await fetch(target.href, {
+    const { upstream, finalUrl } = await fetchAllowed(target.href, {
       headers,
-      redirect: 'follow',
       signal: upstreamAbort.signal,
     })
     const type = upstream.headers.get('content-type') || ''
-    const isPlaylist =
-      /mpegurl|m3u/i.test(type) || /\.m3u8(\?|$)/i.test(upstream.url || target.href)
-    res.setHeader('Access-Control-Allow-Origin', '*')
-    res.setHeader('Access-Control-Expose-Headers', 'Content-Range')
+    const isPlaylist = /mpegurl|m3u/i.test(type) || /\.m3u8(\?|$)/i.test(finalUrl)
 
     if (isPlaylist) {
       const text = await upstream.text()
@@ -687,7 +806,7 @@ app.get('/api/proxy', async (req, res) => {
       }
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl')
       res.setHeader('Cache-Control', 'no-store')
-      return res.send(rewritePlaylist(text, upstream.url || target.href, ref))
+      return res.send(rewritePlaylist(text, finalUrl, ref))
     }
 
     // Media / keys / subtitles: stream through untouched.
@@ -700,7 +819,10 @@ app.get('/api/proxy', async (req, res) => {
     const { Readable } = await import('node:stream')
     Readable.fromWeb(upstream.body).on('error', () => res.end()).pipe(res)
   } catch (err) {
-    if (!res.headersSent) res.status(502).json({ error: err?.message || 'relay failed' })
+    release()
+    if (!res.headersSent) {
+      res.status(err instanceof RelayError ? err.status : 502).json({ error: err?.message || 'relay failed' })
+    }
   }
 })
 

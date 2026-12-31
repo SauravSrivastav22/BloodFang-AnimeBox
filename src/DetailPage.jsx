@@ -123,6 +123,7 @@ export default function DetailPage({ id, onBack, onOpen, startEpisode = null, on
     const onKey = (e) => {
       // The player handles its own keys (arrows = seek) while it has focus.
       if (e.defaultPrevented) return
+      if (e.ctrlKey || e.metaKey || e.altKey) return // browser/OS shortcuts
       const tag = document.activeElement?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
       if (e.key === 'Escape') return onBack?.()

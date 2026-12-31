@@ -654,6 +654,21 @@ Post-roadmap enhancement pass — **15 features (A–O)**, all lint-clean + buil
   transport (not used in the browser); the only fix is a breaking Firebase
   downgrade, so it is not applied.
 
+### 2026-12-31
+- 🎞️ **New BloodFang player controls** (local build). Blade built the engine in
+  `src/player/` (`BloodPlayer.jsx`, `playerCore.js`): skip intro/outro,
+  auto-play next with an end card, double-tap seek, picture-in-picture, speed,
+  resume hint, a keyboard map and a seek bar with hover time. The old
+  `NativePlayer` stays as the "Classic" style, and the embed servers remain the
+  fallback.
+- 🎨 **Look + settings** (Pixel): original inline-SVG icons
+  (`src/player/icons.jsx`), the visual pass in `src/player/player.css` (solid
+  backdrop behind the button row so bright video can't show through, a
+  higher-contrast "ahead" readout, red glow on play/hover, seek thumb on hover,
+  reduced-motion support), and a **BloodFang player** group in Settings: player
+  style (BloodFang / Classic), auto-play next, subtitle size. The group appears
+  only where our player exists (local build).
+
 ---
 
 ## Task Log / TODO
@@ -688,6 +703,7 @@ Post-roadmap enhancement pass — **15 features (A–O)**, all lint-clean + buil
 - [x] Owner decision: helper server for our player on the live site → shelved (2026-12-08)
 - [x] Remove the HiAnime path (consumet, aniwatch, `STREAM_HIANIME`, `/api/probe`);
       5-min home-feed cache (2026-12-08)
+- [x] New BloodFang player controls + look + Settings group (2026-12-31)
 - [ ] Render housekeeping (user): delete/suspend the old `bloodfang-api` service
 
 ---
