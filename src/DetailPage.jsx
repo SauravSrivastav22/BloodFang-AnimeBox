@@ -68,6 +68,11 @@ export default function DetailPage({ id, onBack, onOpen, startEpisode = null, on
   const [imagesOn, setImagesOn] = useState(!startEpisode)
   // Related rows can list 100+ titles (long franchises): show the first few.
   const [relAll, setRelAll] = useState(false)
+  // Long descriptions are clamped by CSS (phones); "More" shows the rest.
+  // descLong = the clamp is actually hiding text (measured, so short ones get no button).
+  const [descOpen, setDescOpen] = useState(false)
+  const [descLong, setDescLong] = useState(false)
+  const descRef = useRef(null)
   const watchRef = useRef(null)
   // Refs for the 3D entrance.
   const heroRef = useRef(null)
@@ -78,7 +83,26 @@ export default function DetailPage({ id, onBack, onOpen, startEpisode = null, on
     setFav(isFavorite(id))
     setWatched(getWatchedEpisodes(id))
     setRelAll(false)
+    setDescOpen(false)
   }, [id])
+
+  // Re-measure the clamp when the text or the box changes size (viewport, font
+  // swap, layout shifts). Not while open: unclamped text never overflows, and
+  // the Less button must stay.
+  useLayoutEffect(() => {
+    const el = descRef.current
+    if (!el) return setDescLong(false)
+    if (descOpen) return
+    const measure = () => setDescLong(el.scrollHeight > el.clientHeight + 1)
+    measure()
+    if (typeof ResizeObserver !== 'function') {
+      window.addEventListener('resize', measure)
+      return () => window.removeEventListener('resize', measure)
+    }
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [info, descOpen])
 
   // Turn images on once the player has a healthy buffer (IMG_AHEAD_S seconds
   // ahead of the playhead), read from media events in the capture phase
@@ -395,7 +419,29 @@ export default function DetailPage({ id, onBack, onOpen, startEpisode = null, on
                 </span>
               ))}
             </div>
-            {info.description && <p className="detail-desc">{stripHtml(info.description)}</p>}
+            {info.description && (
+              <>
+                <p
+                  ref={descRef}
+                  id="detail-desc"
+                  className={`detail-desc${descOpen ? ' detail-desc-open' : ''}`}
+                >
+                  {stripHtml(info.description)}
+                </p>
+                {(descLong || descOpen) && (
+                  <button
+                    type="button"
+                    className="desc-more"
+                    data-no-loader
+                    aria-expanded={descOpen}
+                    aria-controls="detail-desc"
+                    onClick={() => setDescOpen((o) => !o)}
+                  >
+                    {descOpen ? 'Less' : 'More'}
+                  </button>
+                )}
+              </>
+            )}
           </div>
         </div>
       </div>
