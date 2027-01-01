@@ -66,6 +66,8 @@ const HLS_CONFIG = {
 const MP4_START_TIMEOUT_MS = 20000
 const IDLE_MS = 2800 // controls hide after this long without movement while playing
 const AUTO_FALLBACK_S = 10 // error -> embed fallback after this many seconds
+const OFFLINE_WAIT_MS = 60000 // browser offline: wait this long for 'online' before the fallback
+const MAX_OFFLINE_WAITS = 3 // per episode, so a flapping network can't loop forever
 
 // Same key as NativePlayer, so resume positions carry over between the two.
 const posKey = (id, ep) => `bloodfang:pos:${id}:${ep}`
@@ -145,12 +147,15 @@ export default function BloodPlayer({
   const scrubbing = useRef(false)
   const autoRetries = useRef(0) // silent reconnects used for this episode
   const everPlayed = useRef(false) // this episode has really started playing
+  const offlineWaits = useRef(0) // offline waits used for this episode
+  const offlineNow = useRef(false) // an offline wait is running
   const lastPointer = useRef('mouse')
 
   const [status, setStatus] = useState('resolving') // resolving | loading | ready | error
   const [error, setError] = useState('')
   const [retryNonce, setRetryNonce] = useState(0)
   const [fallbackIn, setFallbackIn] = useState(0)
+  const [offlineWait, setOfflineWait] = useState(false)
   const [provider, setProvider] = useState('')
   const [burnedSubs, setBurnedSubs] = useState(false)
   const [intro, setIntro] = useState(null)
@@ -201,7 +206,55 @@ export default function BloodPlayer({
   useEffect(() => {
     autoRetries.current = 0
     everPlayed.current = false
+    offlineWaits.current = 0
+    offlineNow.current = false
+    setOfflineWait(false)
   }, [anilistId, episode, type])
+
+  // The browser says it is offline: instead of failing, wait for 'online' and
+  // reconnect to our own player. Only when navigator.onLine is false; a dead
+  // source on a working network fails exactly as before. Returns true when
+  // the caller should stop and let the wait take over.
+  const waitForOnline = () => {
+    if (navigator.onLine !== false) return false
+    if (offlineNow.current) return true
+    if (offlineWaits.current >= MAX_OFFLINE_WAITS) return false
+    offlineWaits.current += 1
+    offlineNow.current = true
+    setOfflineWait(true)
+    return true
+  }
+  useEffect(() => {
+    if (!offlineWait) return
+    setStatus('loading')
+    clearTimeout(toastTimer.current)
+    setToast('Offline – will reconnect when back online')
+    const end = () => {
+      offlineNow.current = false
+      setOfflineWait(false)
+      setToast('')
+    }
+    const back = () => {
+      end()
+      setRetryNonce((n) => n + 1)
+    }
+    const timer = setTimeout(() => {
+      end()
+      if (onFail) {
+        onFail('No internet connection')
+      } else {
+        setStatus('error')
+        setError('No internet connection')
+      }
+    }, OFFLINE_WAIT_MS)
+    window.addEventListener('online', back)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('online', back)
+    }
+    // Keyed on the episode too, so a change of episode drops the wait at once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offlineWait, anilistId, episode, type])
 
   // ── Resolve + attach the stream ─────────────────────────────────────────────
   useEffect(() => {
@@ -229,6 +282,10 @@ export default function BloodPlayer({
 
     const fail = (reason) => {
       if (cancelled) return
+      if (waitForOnline()) {
+        cancelled = true
+        return
+      }
       // A failure after playback had started: reconnect quietly once before
       // showing an error. Before the first frame (dead link, never starts) we
       // don't, so a dead source still falls back as fast as before.
@@ -287,7 +344,9 @@ export default function BloodPlayer({
         hlsRef.current = hls
         let netRetry = 0
         let mediaRetry = 0
+        let manifestOk = false
         hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
+          manifestOk = true
           setLevels(data.levels.map((l, i) => ({ i, height: l.height, bitrate: l.bitrate })))
           onReady()
         })
@@ -297,6 +356,9 @@ export default function BloodPlayer({
         })
         hls.on(Hls.Events.ERROR, (_e, data) => {
           if (!data.fatal) return
+          // The playlist itself never loaded (hls.js has already retried it):
+          // startLoad() would not fetch it again and we'd spin forever.
+          if (!manifestOk) return fail(`Playback error (${data.details})`)
           if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
             // A short network drop with video still buffered is not a failure:
             // keep playing and try the network again shortly. A real stall is
@@ -356,6 +418,7 @@ export default function BloodPlayer({
       hlsRef.current?.startLoad(el.currentTime)
     }, STALL_NUDGE_MS)
     const reconnect = setTimeout(() => {
+      if (waitForOnline()) return
       if (autoRetries.current < MAX_AUTO_RETRIES) {
         autoRetries.current += 1
         flash('Still buffering, reconnecting…')
@@ -987,9 +1050,11 @@ export default function BloodPlayer({
                     <MenuItem sub onClick={() => setMenu('subs')}>
                       Subtitles <span className="bp-menu-value">{subLabel}</span>
                     </MenuItem>
-                    <MenuItem sub onClick={() => setMenu('size')}>
-                      Subtitle size <span className="bp-menu-value">{sizeLabel[subSize]}</span>
-                    </MenuItem>
+                    {!burnedSubs && (
+                      <MenuItem sub onClick={() => setMenu('size')}>
+                        Subtitle size <span className="bp-menu-value">{sizeLabel[subSize]}</span>
+                      </MenuItem>
+                    )}
                     {sources.length > 1 && (
                       <MenuItem sub onClick={() => setMenu('source')}>
                         Source <span className="bp-menu-value">{sources.find((s) => s.key === currentSource)?.label || ''}</span>
@@ -1056,7 +1121,7 @@ export default function BloodPlayer({
                     )}
                   </>
                 )}
-                {menu === 'size' && (
+                {menu === 'size' && !burnedSubs && (
                   <>
                     {back}
                     {SUB_SIZES.map((s) => (
