@@ -362,6 +362,12 @@ body {
 }
 .detail-poster {
   width: 180px;
+  /* Keep the 2:3 poster shape: without these the flex row stretched it to the
+     full hero height (POSTER-F1). */
+  align-self: flex-start;
+  height: auto;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
   border-radius: 10px;
   flex-shrink: 0;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
