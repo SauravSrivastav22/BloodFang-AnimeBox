@@ -7,6 +7,9 @@ import {
   SUB_SIZES,
   SEEK_STEP,
   NEXT_COUNTDOWN,
+  STALL_NUDGE_MS,
+  STALL_RECONNECT_MS,
+  MAX_AUTO_RETRIES,
   DOUBLE_TAP_MS,
   SHORTCUTS,
   formatTime,
@@ -18,6 +21,7 @@ import {
   normWindow,
   activeSkip,
   tapZone,
+  gapJumpTarget,
   keyAction,
   keyBelongsToControl,
   stepSpeed,
@@ -47,11 +51,16 @@ import './player.css'
 // autoplay-next are new. It never dead-ends: an error offers Retry or another
 // source and, if the user does nothing, falls back to the embed by itself.
 
+// Buffer generously: aim for 2 min ahead, let it grow to 5 min when the
+// connection allows, but never hold more than ~120 MB (phones). Start on a
+// modest quality (500 kbps guess) and let ABR climb; don't fetch more pixels
+// than the player can show.
 const HLS_CONFIG = {
   maxBufferLength: 120,
-  maxMaxBufferLength: 240,
+  maxMaxBufferLength: 300,
   maxBufferSize: 120 * 1000 * 1000,
   backBufferLength: 60,
+  capLevelToPlayerSize: true,
   enableWorker: true,
 }
 const MP4_START_TIMEOUT_MS = 20000
@@ -134,6 +143,8 @@ export default function BloodPlayer({
   const lastTap = useRef({ t: 0, zone: '' })
   const toastTimer = useRef(null)
   const scrubbing = useRef(false)
+  const autoRetries = useRef(0) // silent reconnects used for this episode
+  const everPlayed = useRef(false) // this episode has really started playing
   const lastPointer = useRef('mouse')
 
   const [status, setStatus] = useState('resolving') // resolving | loading | ready | error
@@ -186,11 +197,20 @@ export default function BloodPlayer({
   }, [])
   useEffect(() => () => clearTimeout(toastTimer.current), [])
 
+  // A new episode / audio gets a fresh allowance of silent reconnects.
+  useEffect(() => {
+    autoRetries.current = 0
+    everPlayed.current = false
+  }, [anilistId, episode, type])
+
   // ── Resolve + attach the stream ─────────────────────────────────────────────
   useEffect(() => {
     let cancelled = false
     let startTimer = null
+    let retryTimer = null
+    let netTimer = null
     const video = videoRef.current
+    setWaiting(false)
     setStatus('resolving')
     setError('')
     setFallbackIn(0)
@@ -209,6 +229,16 @@ export default function BloodPlayer({
 
     const fail = (reason) => {
       if (cancelled) return
+      // A failure after playback had started: reconnect quietly once before
+      // showing an error. Before the first frame (dead link, never starts) we
+      // don't, so a dead source still falls back as fast as before.
+      if (everPlayed.current && autoRetries.current < MAX_AUTO_RETRIES) {
+        autoRetries.current += 1
+        cancelled = true
+        flash('Connection hiccup, reconnecting…')
+        retryTimer = setTimeout(() => setRetryNonce((n) => n + 1), 1000)
+        return
+      }
       setStatus('error')
       setError(reason)
       setFallbackIn(onFail ? AUTO_FALLBACK_S : 0)
@@ -267,7 +297,18 @@ export default function BloodPlayer({
         })
         hls.on(Hls.Events.ERROR, (_e, data) => {
           if (!data.fatal) return
-          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && netRetry++ < 2) return hls.startLoad()
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            // A short network drop with video still buffered is not a failure:
+            // keep playing and try the network again shortly. A real stall is
+            // handled by the stall watchdog.
+            const buffered = bufferedAhead(rangesOf(video.buffered), video.currentTime) > 2
+            if (buffered || netRetry++ < 2) {
+              if (buffered) netRetry = 0
+              clearTimeout(netTimer)
+              netTimer = setTimeout(() => !cancelled && hls.startLoad(), buffered ? 3000 : 1000 * netRetry)
+              return
+            }
+          }
           if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetry++ < 2) return hls.recoverMediaError()
           fail(`Playback error (${data.details})`)
         })
@@ -285,6 +326,8 @@ export default function BloodPlayer({
     return () => {
       cancelled = true
       clearTimeout(startTimer)
+      clearTimeout(retryTimer)
+      clearTimeout(netTimer)
       hlsRef.current?.destroy()
       hlsRef.current = null
       stopMp4Ref.current?.()
@@ -297,6 +340,36 @@ export default function BloodPlayer({
     // onFail/flash are stable enough; re-resolve only on what we play or a retry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anilistId, episode, type, retryNonce])
+
+  // Stalls: buffering for a while mid-play. Nudge first (jump a small hole,
+  // ask for data again), then reconnect, then move to the next source, so a
+  // stuck stream recovers on its own before anyone sees an error.
+  useEffect(() => {
+    // Only real mid-play stalls: the first load also shows 'waiting' while
+    // 'playing' is already set by play(), and is covered by the start timeouts.
+    if (!(waiting && playing && status === 'ready' && everPlayed.current)) return
+    const nudge = setTimeout(() => {
+      const el = videoRef.current
+      if (!el) return
+      const to = gapJumpTarget(rangesOf(el.buffered), el.currentTime)
+      if (to !== null) el.currentTime = to
+      hlsRef.current?.startLoad(el.currentTime)
+    }, STALL_NUDGE_MS)
+    const reconnect = setTimeout(() => {
+      if (autoRetries.current < MAX_AUTO_RETRIES) {
+        autoRetries.current += 1
+        flash('Still buffering, reconnecting…')
+        setRetryNonce((n) => n + 1)
+      } else if (onFail) {
+        onFail('This source keeps stalling')
+      }
+    }, STALL_RECONNECT_MS)
+    return () => {
+      clearTimeout(nudge)
+      clearTimeout(reconnect)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting, playing, status])
 
   // Error -> count down, then hand over to the embed fallback.
   useEffect(() => {
@@ -601,6 +674,9 @@ export default function BloodPlayer({
 
   // ── Video element events ───────────────────────────────────────────────────
   const onTimeUpdate = () => {
+    // 'play' fires as soon as play() is called, before any data; only a moving
+    // playhead means the episode has really started.
+    if (v().currentTime > 0) everPlayed.current = true
     if (!scrubbing.current) setTime(v().currentTime)
   }
   const onVideoEnded = () => {

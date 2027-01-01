@@ -8,6 +8,10 @@
   --bp-fg: #f4eef0;
   --bp-radius: 12px;
   --bp-cue: 1.4rem;
+  /* Height of the control bar from the seek bar's top to the bottom edge, plus
+     a gap: how far subtitles are lifted while the controls show. Keep in step
+     with .bp-seek + .bp-row + .bp-bar padding below. */
+  --bp-cue-lift: 4.6rem;
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
@@ -56,7 +60,7 @@
   transition: transform 0.25s;
 }
 .bp-root[data-idle='false'] .bp-video::-webkit-media-text-track-container {
-  transform: translateY(-3.6rem);
+  transform: translateY(calc(-1 * var(--bp-cue-lift)));
 }
 .bp-video::cue {
   font-size: calc(var(--bp-cue) * var(--bp-cue-scale, 1));
@@ -218,7 +222,10 @@
   transition: opacity 0.25s;
 }
 .bp-root[data-idle='true'] .bp-bar,
-.bp-root[data-idle='true'] .bp-skip {
+.bp-root[data-idle='true'] .bp-skip,
+.bp-root[data-menu-open='true'] .bp-skip {
+  /* Skip button also steps aside while the settings menu is open (it sat
+     under the menu's edge). */
   opacity: 0;
   pointer-events: none;
 }
@@ -281,7 +288,9 @@
   width: 100%;
   height: 4px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.22);
+  /* Empty part: dim, so the buffered stretch (brighter) reads clearly. */
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
   transition: height 0.12s;
 }
 .bp-seek:hover .bp-seek-track,
@@ -296,7 +305,7 @@
   transform-origin: left center;
 }
 .bp-seek-buffered {
-  background: rgba(255, 255, 255, 0.38);
+  background: rgba(255, 255, 255, 0.62);
   transform: scaleX(var(--bp-buffered, 0));
 }
 .bp-seek-played {
@@ -359,9 +368,11 @@
   max-height: 60vh;
   overflow-y: auto;
   padding: 0.35rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px;
-  background: var(--bp-bg);
-  backdrop-filter: blur(6px);
+  /* Solid, so a bright frame can't turn the menu grey. */
+  background: rgb(14, 9, 11);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
 }
 .bp-menu-item {
   display: flex;

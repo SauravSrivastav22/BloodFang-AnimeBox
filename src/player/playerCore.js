@@ -7,6 +7,12 @@ export const SEEK_STEP = 10 // seconds for J/L, double-tap and the ±10 buttons
 export const ARROW_STEP = 5 // seconds for ← / →
 export const VOLUME_STEP = 0.05
 export const NEXT_COUNTDOWN = 8 // seconds before autoplay-next starts the next episode
+// Stall recovery: after STALL_NUDGE_MS of buffering we jump small gaps and ask
+// for data again; after STALL_RECONNECT_MS we reconnect (resolve again, resume
+// where we were) up to MAX_AUTO_RETRIES times, then move to the next source.
+export const STALL_NUDGE_MS = 8000
+export const STALL_RECONNECT_MS = 20000
+export const MAX_AUTO_RETRIES = 1
 
 // 75 -> "1:15", 3725 -> "1:02:05". Bad input -> "0:00".
 export function formatTime(sec) {
@@ -49,6 +55,20 @@ export function bufferedAhead(ranges, t) {
     if (s <= t + 0.5 && e > end) end = e
   }
   return Math.max(0, end - t)
+}
+
+// Where to jump when playback is stuck just before a small hole in the
+// buffer: the start of the next loaded range if it begins within maxGap
+// seconds, else null. `ranges` = [[start, end], ...].
+export function gapJumpTarget(ranges, t, maxGap = 2) {
+  for (const [s, e] of ranges) {
+    if (s <= t + 0.05 && e > t + 0.5) return null // already inside loaded data
+  }
+  let best = null
+  for (const [s] of ranges) {
+    if (s > t && s - t <= maxGap && (best === null || s < best)) best = s
+  }
+  return best === null ? null : best + 0.05
 }
 
 // A source's skip window: { start, end } in seconds, or null. Bad shapes -> null.

@@ -3,7 +3,7 @@
 // in byte ranges, repackage it with mp4box and feed it to the video element
 // through Media Source, stopping once TARGET_AHEAD seconds are loaded.
 
-const TARGET_AHEAD = 120 // seconds kept loaded ahead of the playhead
+const TARGET_AHEAD = 180 // seconds kept loaded ahead of the playhead (~30 MB at 720p)
 const BACK_BUFFER = 60 // seconds kept behind it for instant rewind
 const CHUNK_BYTES = 1024 * 1024
 const SAMPLES_PER_SEGMENT = 200

@@ -225,3 +225,23 @@ test('keyBelongsToControl: fields, slider arrows, Space/Enter on buttons and men
   assert.equal(core.keyBelongsToControl('DIV', null, ' '), false)
   assert.equal(core.keyBelongsToControl('VIDEO', null, 'ArrowRight'), false)
 })
+
+test('stall-recovery constants', () => {
+  assert.equal(core.STALL_NUDGE_MS, 8000)
+  assert.equal(core.STALL_RECONNECT_MS, 20000)
+  assert.ok(core.STALL_NUDGE_MS < core.STALL_RECONNECT_MS)
+  assert.equal(core.MAX_AUTO_RETRIES, 1)
+})
+
+test('gapJumpTarget: jump a small hole to the next range start (+0.05), else null', () => {
+  assert.equal(core.gapJumpTarget([], 10), null)
+  assert.equal(core.gapJumpTarget([[0, 10]], 5), null) // inside loaded data
+  assert.equal(core.gapJumpTarget([[0, 10], [11, 20]], 9.8), 11.05) // stuck at the end of a range
+  assert.equal(core.gapJumpTarget([[0, 10], [11, 20]], 10), 11.05)
+  assert.equal(core.gapJumpTarget([[0, 10], [13, 20]], 9.8), null) // hole too big for the default 2 s
+  assert.equal(core.gapJumpTarget([[0, 10], [13, 20]], 9.8, 5), 13.05)
+  assert.equal(core.gapJumpTarget([[12, 20], [11, 15]], 10), 11.05) // nearest start wins, any order
+  assert.equal(core.gapJumpTarget([[5, 9]], 10), null) // ranges behind the playhead don't count
+  assert.equal(core.gapJumpTarget([[0, 10.3], [11, 20]], 10), 11.05) // < 0.5 s left counts as stuck
+  assert.equal(core.gapJumpTarget([[0, 10.6], [11, 20]], 10), null) // > 0.5 s left: not stuck yet
+})
