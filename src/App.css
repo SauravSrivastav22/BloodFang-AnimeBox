@@ -651,6 +651,18 @@ body {
 .episode:hover {
   border-color: var(--accent-2);
 }
+/* Keyboard focus (FOCUS-F1): the default ring was a near-invisible dark grey on
+   this page. Draw it inside the box so the grid's overflow-x clip can't cut it;
+   white on the already-red selected states. */
+.chip:focus-visible,
+.episode:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.chip-on:focus-visible,
+.episode-on:focus-visible {
+  outline-color: #fff;
+}
 .episode-on {
   background: linear-gradient(135deg, rgba(225, 29, 72, 0.25), rgba(124, 58, 237, 0.25));
   border-color: var(--accent);
