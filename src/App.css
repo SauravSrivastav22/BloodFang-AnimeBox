@@ -366,6 +366,11 @@ body {
   flex-shrink: 0;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
 }
+/* Poster placeholder while images wait for the video's first frame. */
+.detail-poster-wait {
+  aspect-ratio: 2 / 3;
+  background: var(--panel-2);
+}
 .detail-info {
   flex: 1;
   min-width: 260px;
@@ -1311,6 +1316,10 @@ body {
   height: 100%;
   object-fit: cover;
   display: block;
+}
+/* "Show all N" under a long Related row. */
+.rel-more {
+  margin-top: 0.6rem;
 }
 .mini-tag {
   position: absolute;

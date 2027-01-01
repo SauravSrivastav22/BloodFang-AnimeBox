@@ -11,7 +11,7 @@
   /* Height of the control bar from the seek bar's top to the bottom edge, plus
      a gap: how far subtitles are lifted while the controls show. Keep in step
      with .bp-seek + .bp-row + .bp-bar padding below. */
-  --bp-cue-lift: 4.6rem;
+  --bp-cue-lift: 5.2rem;
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
@@ -97,6 +97,13 @@
 .bp-overlay-hint {
   font-size: 0.85rem;
   opacity: 0.75;
+}
+/* Loading text: same dark pill as the toast, so bright frames don't wash it out. */
+.bp-overlay[data-kind='loading'] > span:not(.spinner) {
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  background: var(--bp-bg);
+  font-size: 0.9rem;
 }
 
 /* Buttons */

@@ -11,6 +11,25 @@ export const NEXT_COUNTDOWN = 8 // seconds before autoplay-next starts the next 
 // for data again; after STALL_RECONNECT_MS we reconnect (resolve again, resume
 // where we were) up to MAX_AUTO_RETRIES times, then move to the next source.
 export const STALL_NUDGE_MS = 8000
+// Slow-link ceiling: less than SLOW_MIN_PLAYED_S of video played during the
+// last SLOW_WINDOW_S seconds of trying to play = this link can't carry it.
+export const SLOW_WINDOW_S = 120
+export const SLOW_MIN_PLAYED_S = 30
+// Network errors after the first frame: retries before the normal fail path.
+export const NET_RETRIES_PLAYING = 6
+
+// True when the last `windowS` seconds of trying to play produced less than
+// `minPlayed` seconds of video. `log` = [{ w, p }, ...] oldest first, where
+// w = seconds spent trying to play (not paused) and p = seconds played, both
+// running totals. False until the log covers a whole window.
+export function tooSlow(log, windowS = SLOW_WINDOW_S, minPlayed = SLOW_MIN_PLAYED_S) {
+  const last = log[log.length - 1]
+  if (!last) return false
+  for (let i = log.length - 1; i >= 0; i--) {
+    if (log[i].w <= last.w - windowS) return last.p - log[i].p < minPlayed
+  }
+  return false
+}
 export const STALL_RECONNECT_MS = 20000
 export const MAX_AUTO_RETRIES = 1
 

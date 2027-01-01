@@ -10,6 +10,10 @@ import {
   STALL_NUDGE_MS,
   STALL_RECONNECT_MS,
   MAX_AUTO_RETRIES,
+  NET_RETRIES_PLAYING,
+  SLOW_WINDOW_S,
+  SLOW_MIN_PLAYED_S,
+  tooSlow,
   DOUBLE_TAP_MS,
   SHORTCUTS,
   formatTime,
@@ -61,6 +65,10 @@ const HLS_CONFIG = {
   maxBufferSize: 120 * 1000 * 1000,
   backBufferLength: 60,
   capLevelToPlayerSize: true,
+  // Step up only on 0.5x the measured bandwidth, stay on 0.8x: a Fast 3G run
+  // climbed to 360p (~0.9 Mbps) on a 1.44 Mbps link and stalled.
+  abrBandWidthUpFactor: 0.5,
+  abrBandWidthFactor: 0.8,
   enableWorker: true,
 }
 const MP4_START_TIMEOUT_MS = 20000
@@ -149,6 +157,12 @@ export default function BloodPlayer({
   const everPlayed = useRef(false) // this episode has really started playing
   const offlineWaits = useRef(0) // offline waits used for this episode
   const offlineNow = useRef(false) // an offline wait is running
+  const lastGrow = useRef(0) // when the buffer last grew (new data arrived)
+  const fragBusy = useRef(false) // hls.js is downloading a segment right now
+  const lowered = useRef(false) // quality already dropped for this connection
+  const bufTotal = useRef(0) // seconds buffered in all ranges, last tick
+  const slowLog = useRef([]) // [{ w, p, t }] for tooSlow(), one entry a second
+  const slowStep = useRef(0) // 0 nothing done, 1 quality lowered, 2 fallback offered
   const lastPointer = useRef('mouse')
 
   const [status, setStatus] = useState('resolving') // resolving | loading | ready | error
@@ -209,6 +223,7 @@ export default function BloodPlayer({
     offlineWaits.current = 0
     offlineNow.current = false
     setOfflineWait(false)
+    slowStep.current = 0
   }, [anilistId, episode, type])
 
   // The browser says it is offline: instead of failing, wait for 'online' and
@@ -263,6 +278,10 @@ export default function BloodPlayer({
     let retryTimer = null
     let netTimer = null
     const video = videoRef.current
+    slowLog.current = []
+    lastGrow.current = Date.now()
+    fragBusy.current = false
+    lowered.current = false
     setWaiting(false)
     setStatus('resolving')
     setError('')
@@ -350,24 +369,41 @@ export default function BloodPlayer({
           setLevels(data.levels.map((l, i) => ({ i, height: l.height, bitrate: l.bitrate })))
           onReady()
         })
+        hls.on(Hls.Events.FRAG_LOADING, (_e, d) => {
+          if (d.frag?.type === 'main') fragBusy.current = true
+        })
+        for (const ev of [Hls.Events.FRAG_LOADED, Hls.Events.FRAG_LOAD_EMERGENCY_ABORTED]) {
+          hls.on(ev, (_e, d) => {
+            if (d.frag?.type === 'main') fragBusy.current = false
+          })
+        }
         hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, (_e, data) => {
           const opts = data.subtitleTracks.map((t, i) => ({ key: `hls:${i}`, label: langLabel(t) }))
           setSubOptions((prev) => [...prev.filter((o) => !o.key.startsWith('hls:')), ...opts])
         })
         hls.on(Hls.Events.ERROR, (_e, data) => {
+          if (data.frag?.type === 'main') fragBusy.current = false
           if (!data.fatal) return
           // The playlist itself never loaded (hls.js has already retried it):
           // startLoad() would not fetch it again and we'd spin forever.
           if (!manifestOk) return fail(`Playback error (${data.details})`)
           if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            // 403/404/410...: the link itself went bad (an expired token is
+            // common) - retrying it won't help, a fresh resolve might. 429 is
+            // our own relay saying "busy": that one is worth a retry.
+            const code = data.response?.code || 0
+            if (code >= 400 && code < 500 && code !== 429) return fail(`Playback error (${data.details} ${code})`)
             // A short network drop with video still buffered is not a failure:
-            // keep playing and try the network again shortly. A real stall is
-            // handled by the stall watchdog.
+            // keep playing and try the network again shortly. Without a buffer,
+            // retry with backoff (more patiently once the episode is playing,
+            // as a congested link times out too), then the normal fail path.
+            // A real stall is handled by the stall watchdog.
             const buffered = bufferedAhead(rangesOf(video.buffered), video.currentTime) > 2
-            if (buffered || netRetry++ < 2) {
+            const tries = everPlayed.current ? NET_RETRIES_PLAYING : 2
+            if (buffered || netRetry++ < tries) {
               if (buffered) netRetry = 0
               clearTimeout(netTimer)
-              netTimer = setTimeout(() => !cancelled && hls.startLoad(), buffered ? 3000 : 1000 * netRetry)
+              netTimer = setTimeout(() => !cancelled && hls.startLoad(), buffered ? 3000 : Math.min(8000, 1000 * 2 ** (netRetry - 1)))
               return
             }
           }
@@ -417,8 +453,31 @@ export default function BloodPlayer({
       if (to !== null) el.currentTime = to
       hlsRef.current?.startLoad(el.currentTime)
     }, STALL_NUDGE_MS)
-    const reconnect = setTimeout(() => {
+    // Data still arriving during the stall = a congested link, not a broken
+    // one: reconnecting or switching to an embed wouldn't help, so keep
+    // waiting. The slow-link ceiling (buffer readout below) bounds this.
+    let since = Date.now()
+    let reconnect = null
+    const decide = () => {
       if (waitForOnline()) return
+      if (lastGrow.current > since || fragBusy.current) {
+        since = Date.now()
+        // Congested: fetch the next segment at the lowest quality (one
+        // fragment; ABR stays on and climbs back when the link allows).
+        const hls = hlsRef.current
+        const el = videoRef.current
+        if (hls && el && !lowered.current && hls.loadLevel > 0) {
+          lowered.current = true
+          hls.nextAutoLevel = 0
+          hls.stopLoad()
+          hls.startLoad(el.currentTime)
+          flash('Slow connection, lowering quality…')
+        } else {
+          flash('Slow connection, still buffering…')
+        }
+        reconnect = setTimeout(decide, STALL_RECONNECT_MS)
+        return
+      }
       if (autoRetries.current < MAX_AUTO_RETRIES) {
         autoRetries.current += 1
         flash('Still buffering, reconnecting…')
@@ -426,7 +485,8 @@ export default function BloodPlayer({
       } else if (onFail) {
         onFail('This source keeps stalling')
       }
-    }, STALL_RECONNECT_MS)
+    }
+    reconnect = setTimeout(decide, STALL_RECONNECT_MS)
     return () => {
       clearTimeout(nudge)
       clearTimeout(reconnect)
@@ -529,10 +589,40 @@ export default function BloodPlayer({
       const a = bufferedAhead(ranges, v.currentTime)
       setAhead(a)
       setBufEnd(v.currentTime + a)
+      let total = 0
+      for (const [s, e] of ranges) total += e - s
+      if (total > bufTotal.current + 0.05) lastGrow.current = Date.now()
+      bufTotal.current = total
+      // Slow-link ceiling: trying to play but getting far less than real time.
+      // First drop to the lowest quality; if even that can't keep up, offer
+      // Retry / another source (no automatic switch: the link is just slow).
+      if (!v.paused && everPlayed.current && !offlineNow.current && slowStep.current < 2) {
+        const log = slowLog.current
+        const prev = log[log.length - 1] || { w: 0, p: 0, t: v.currentTime }
+        const d = v.currentTime - prev.t
+        log.push({ w: prev.w + 1, p: prev.p + (d > 0 && d < 3 ? d : 0), t: v.currentTime })
+        if (log.length > SLOW_WINDOW_S + 5) log.shift()
+        if (v.readyState < HTMLMediaElement.HAVE_FUTURE_DATA && tooSlow(log, SLOW_WINDOW_S, SLOW_MIN_PLAYED_S)) {
+          slowLog.current = []
+          const hls = hlsRef.current
+          if (slowStep.current === 0 && hls && hls.loadLevel > 0) {
+            slowStep.current = 1
+            hls.autoLevelCapping = 0
+            hls.nextLevel = 0
+            flash('Slow connection, lowering quality')
+          } else {
+            slowStep.current = 2
+            v.pause() // no sound starting up behind the error screen
+            setStatus('error')
+            setError('Your connection is too slow for this source right now')
+            setFallbackIn(0)
+          }
+        }
+      }
       if (!v.paused && v.currentTime > 0) savePos(anilistId, episode, v.currentTime)
     }, 1000)
     return () => clearInterval(id)
-  }, [anilistId, episode])
+  }, [anilistId, episode, flash])
 
   // ── Fullscreen / PiP state ──────────────────────────────────────────────────
   useEffect(() => {
@@ -828,7 +918,7 @@ export default function BloodPlayer({
         </div>
       )}
 
-      {(status === 'resolving' || status === 'loading' || (waiting && playing)) && (
+      {(status === 'resolving' || status === 'loading' || (status === 'ready' && waiting && playing)) && (
         <div className="bp-overlay" data-kind="loading" role="status">
           <span className="spinner" />
           <span>{status === 'resolving' ? 'Finding the stream…' : status === 'loading' ? 'Loading video…' : 'Buffering…'}</span>

@@ -6,15 +6,26 @@ import { enter3D, reveal3D } from './anim'
 import EmbedPlayer from './EmbedPlayer'
 import { EP_PAGE, episodeTotal, airedLimit, stripHtml, prettyRelation } from './detailHelpers'
 
+// Related titles shown before "Show all" (long franchises list 100+).
+const REL_FIRST = 12
+// Images below the player wait for this much video buffered ahead, or for the
+// viewer to scroll to the info block (iframe players: at most IMG_WAIT_MS).
+// 60, not 30: on Fast 3G the images take the whole link for ~35 s once they
+// start, and a 30 s buffer ran dry (3 stalls); 60 s rides it out.
+const IMG_AHEAD_S = 60
+const IMG_WAIT_MS = 20000
+
 // Small poster used in the Related / Recommendations rows.
-function MiniCard({ item, label, onOpen }) {
+function MiniCard({ item, label, onOpen, showImage = true }) {
   const title =
     item.title?.english || item.title?.romaji || item.title?.userPreferred || 'Untitled'
   return (
     <button className="mini-card" onClick={() => onOpen?.(item.id)} title={title}>
       <div className="mini-poster">
-        {item.image ? (
-          <img src={item.image} alt={title} loading="lazy" />
+        {item.image && !showImage ? (
+          <div className="card-noimg" aria-hidden="true" />
+        ) : item.image ? (
+          <img src={item.image} alt={title} loading="lazy" decoding="async" />
         ) : (
           <div className="card-noimg">No image</div>
         )}
@@ -51,6 +62,13 @@ export default function DetailPage({ id, onBack, onOpen, startEpisode = null, on
   const [copied, setCopied] = useState(false)
   // "Play episode #" box, shown when AniList knows no episode count at all.
   const [jumpEp, setJumpEp] = useState('1')
+  // Below-the-player images (banner, poster, cast, related, recommendations)
+  // wait for a healthy video buffer so they don't share its bandwidth on a
+  // slow line. Nothing playing = show them at once.
+  const [imagesOn, setImagesOn] = useState(!startEpisode)
+  // Related rows can list 100+ titles (long franchises): show the first few.
+  const [relAll, setRelAll] = useState(false)
+  const watchRef = useRef(null)
   // Refs for the 3D entrance.
   const heroRef = useRef(null)
   const episodesRef = useRef(null)
@@ -59,7 +77,55 @@ export default function DetailPage({ id, onBack, onOpen, startEpisode = null, on
   useEffect(() => {
     setFav(isFavorite(id))
     setWatched(getWatchedEpisodes(id))
+    setRelAll(false)
   }, [id])
+
+  // Turn images on once the player has a healthy buffer (IMG_AHEAD_S seconds
+  // ahead of the playhead), read from media events in the capture phase
+  // (they don't bubble). Turning them on at the first frame was not enough:
+  // the images then starved a 6 s buffer on Fast 3G. Fallback after
+  // IMG_WAIT_MS: iframe players send no events, and a stuck load shouldn't
+  // hide images for good.
+  useEffect(() => {
+    if (imagesOn) return
+    if (!activeEp) return setImagesOn(true)
+    const el = watchRef.current
+    if (!el) return
+    const check = (e) => {
+      const v = e.target
+      if (!(v instanceof HTMLMediaElement) || v.paused) return
+      const b = v.buffered
+      for (let i = 0; i < b.length; i++) {
+        if (b.start(i) <= v.currentTime + 0.5 && b.end(i) - v.currentTime >= IMG_AHEAD_S) {
+          setImagesOn(true)
+          return
+        }
+      }
+    }
+    el.addEventListener('progress', check, true)
+    el.addEventListener('timeupdate', check, true)
+    // Fallback only for iframe players (no <video> here to protect): a timed
+    // switch-on while a native player is still building its buffer starved it
+    // into a stall -> error -> embed fallback in the Fast 3G runs.
+    // Checked every 2 s from IMG_WAIT_MS on, so a native player that falls
+    // back to an iframe later still gets its images.
+    const t0 = Date.now()
+    const timer = setInterval(() => {
+      if (Date.now() - t0 >= IMG_WAIT_MS && !el.querySelector('video')) setImagesOn(true)
+    }, 2000)
+    // The viewer scrolling down to the info block always wins.
+    const io =
+      typeof IntersectionObserver === 'function' && heroRef.current
+        ? new IntersectionObserver((es) => es.some((x) => x.isIntersecting) && setImagesOn(true))
+        : null
+    if (io) io.observe(heroRef.current)
+    return () => {
+      el.removeEventListener('progress', check, true)
+      el.removeEventListener('timeupdate', check, true)
+      clearInterval(timer)
+      io?.disconnect()
+    }
+  }, [imagesOn, activeEp, info])
 
   // Keep the visible episode range aligned with the playing episode.
   useEffect(() => {
@@ -256,7 +322,7 @@ export default function DetailPage({ id, onBack, onOpen, startEpisode = null, on
 
       {/* Player (embed) */}
       {activeEp && (
-        <section className="watch">
+        <section className="watch" ref={watchRef}>
           <h2 className="section-title">
             {title} · Episode {activeEp}
           </h2>
@@ -288,10 +354,15 @@ export default function DetailPage({ id, onBack, onOpen, startEpisode = null, on
       <div
         ref={heroRef}
         className="detail-hero"
-        style={info.cover ? { backgroundImage: `url(${info.cover})` } : undefined}
+        style={info.cover && imagesOn ? { backgroundImage: `url(${info.cover})` } : undefined}
       >
         <div className="detail-hero-inner">
-          {info.image && <img className="detail-poster" src={info.image} alt={title} />}
+          {info.image &&
+            (imagesOn ? (
+              <img className="detail-poster" src={info.image} alt={title} decoding="async" />
+            ) : (
+              <div className="detail-poster detail-poster-wait" aria-hidden="true" />
+            ))}
           <div className="detail-info">
             <h1>{title}</h1>
             <div className="detail-actions">
@@ -465,10 +536,10 @@ export default function DetailPage({ id, onBack, onOpen, startEpisode = null, on
           <div className="char-scroll">
             {info.characters.map((c, i) => (
               <div className="char-card" key={i}>
-                {c.image ? (
-                  <img src={c.image} alt={c.name} loading="lazy" />
+                {c.image && imagesOn ? (
+                  <img src={c.image} alt={c.name} loading="lazy" decoding="async" />
                 ) : (
-                  <div className="card-noimg">?</div>
+                  <div className="card-noimg">{c.image ? '' : '?'}</div>
                 )}
                 <span className="char-name" title={c.name}>
                   {c.name}
@@ -485,10 +556,21 @@ export default function DetailPage({ id, onBack, onOpen, startEpisode = null, on
         <section className="rel-row">
           <h2 className="section-title">Related</h2>
           <div className="row-scroll">
-            {info.related.map((r) => (
-              <MiniCard key={r.id} item={r} label={prettyRelation(r.relation)} onOpen={onOpen} />
+            {(relAll ? info.related : info.related.slice(0, REL_FIRST)).map((r) => (
+              <MiniCard
+                key={r.id}
+                item={r}
+                label={prettyRelation(r.relation)}
+                onOpen={onOpen}
+                showImage={imagesOn}
+              />
             ))}
           </div>
+          {!relAll && info.related.length > REL_FIRST && (
+            <button className="btn rel-more" data-no-loader onClick={() => setRelAll(true)}>
+              Show all {info.related.length}
+            </button>
+          )}
         </section>
       )}
 
@@ -498,7 +580,7 @@ export default function DetailPage({ id, onBack, onOpen, startEpisode = null, on
           <h2 className="section-title">You might also like</h2>
           <div className="row-scroll">
             {info.recommendations.map((r) => (
-              <MiniCard key={r.id} item={r} onOpen={onOpen} />
+              <MiniCard key={r.id} item={r} onOpen={onOpen} showImage={imagesOn} />
             ))}
           </div>
         </section>
